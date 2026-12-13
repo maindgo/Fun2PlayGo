@@ -1,0 +1,123 @@
+import { GameSettings, PlayerProgress } from './types';
+
+const SETTINGS_KEY = 'f2pg_settings_v1';
+const PROGRESS_KEY = 'f2pg_progress_v1';
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  sfxEnabled: true,
+  sfxVolume: 0.75,
+  musicEnabled: true,
+  musicVolume: 0.42,
+  sensitivity: 1.0,
+};
+
+function createPlayerId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `TNT-${suffix}`;
+}
+
+export function createDefaultProgress(): PlayerProgress {
+  return {
+    playerId: createPlayerId(),
+    coins: 0,
+    highScore: 0,
+    maxUnlockedLevel: 1,
+    selectedLevel: 1,
+    selectedMode: 'CLASSIC',
+    levelRecords: {},
+    totalBricksBroken: 0,
+    totalRuns: 0,
+  };
+}
+
+export function loadSettings(): GameSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      sfxEnabled: typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number' && !Number.isNaN(parsed.sfxVolume)
+          ? Math.min(1, Math.max(0, parsed.sfxVolume))
+          : DEFAULT_SETTINGS.sfxVolume,
+      musicEnabled:
+        typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+      musicVolume:
+        typeof parsed.musicVolume === 'number' && !Number.isNaN(parsed.musicVolume)
+          ? Math.min(1, Math.max(0, parsed.musicVolume))
+          : DEFAULT_SETTINGS.musicVolume,
+      sensitivity:
+        typeof parsed.sensitivity === 'number' && !Number.isNaN(parsed.sensitivity)
+          ? Math.min(2, Math.max(0.5, parsed.sensitivity))
+          : DEFAULT_SETTINGS.sensitivity,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: GameSettings): void {
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadProgress(): PlayerProgress {
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    if (!raw) {
+      const fresh = createDefaultProgress();
+      saveProgress(fresh);
+      return fresh;
+    }
+    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    const defaults = createDefaultProgress();
+    return {
+      playerId: typeof parsed.playerId === 'string' && parsed.playerId ? parsed.playerId : defaults.playerId,
+      coins: typeof parsed.coins === 'number' && parsed.coins >= 0 ? Math.floor(parsed.coins) : 0,
+      highScore: typeof parsed.highScore === 'number' && parsed.highScore >= 0 ? Math.floor(parsed.highScore) : 0,
+      maxUnlockedLevel:
+        typeof parsed.maxUnlockedLevel === 'number' && parsed.maxUnlockedLevel >= 1
+          ? Math.floor(parsed.maxUnlockedLevel)
+          : 1,
+      selectedLevel:
+        typeof parsed.selectedLevel === 'number' && parsed.selectedLevel >= 1
+          ? Math.floor(parsed.selectedLevel)
+          : 1,
+      selectedMode:
+        parsed.selectedMode && ['CLASSIC', 'RUSH', 'ZEN', 'HARDCORE'].includes(parsed.selectedMode)
+          ? parsed.selectedMode
+          : 'CLASSIC',
+      levelRecords: parsed.levelRecords && typeof parsed.levelRecords === 'object' ? parsed.levelRecords : {},
+      totalBricksBroken:
+        typeof parsed.totalBricksBroken === 'number' && parsed.totalBricksBroken >= 0
+          ? Math.floor(parsed.totalBricksBroken)
+          : 0,
+      totalRuns:
+        typeof parsed.totalRuns === 'number' && parsed.totalRuns >= 0 ? Math.floor(parsed.totalRuns) : 0,
+    };
+  } catch {
+    return createDefaultProgress();
+  }
+}
+
+export function saveProgress(progress: PlayerProgress): void {
+  try {
+    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function resetProgress(): PlayerProgress {
+  const fresh = createDefaultProgress();
+  saveProgress(fresh);
+  return fresh;
+}
