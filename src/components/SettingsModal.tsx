@@ -6,6 +6,7 @@ import { ModalShell } from './ModalShell';
 
 interface SettingsModalProps {
   settings: GameSettings;
+  platformMuted: boolean;
   onChange: (next: GameSettings) => void;
   onResetProgress: () => void;
   onClose: () => void;
@@ -13,6 +14,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   settings,
+  platformMuted,
   onChange,
   onResetProgress,
   onClose,
@@ -32,6 +34,11 @@ export function SettingsModal({
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-6">
+        {platformMuted && (
+          <div className="rounded-[4px] border border-[#F5B731]/35 bg-[#F5B731]/10 px-3.5 py-2.5 text-xs text-[#F5B731]">
+            Audio is currently muted by platform settings.
+          </div>
+        )}
         {/* Sound Effects */}
         <section className="space-y-3 border-b border-white/10 pb-5">
           <div className="flex items-center justify-between gap-4">

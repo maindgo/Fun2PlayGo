@@ -192,6 +192,9 @@ export interface PlayerProgress {
   levelRecords: Record<number, LevelRecord>;
   totalBricksBroken: number;
   totalRuns: number;
+  unlockedSkins: string[];
+  equippedSkin: string;
+  lastDailyClaim?: string;
 }
 
 export interface PaddleSkinPreview {

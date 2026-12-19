@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import tntEmblemImg from '../assets/images/tnt_arcade_emblem_1797167277961.jpg';
 import { arcadeAudio } from '../game/audio';
+import { crazyGames } from '../game/crazygames';
 
 interface SplashSequenceProps {
   onComplete: () => void;
@@ -8,31 +10,28 @@ interface SplashSequenceProps {
 
 type SplashStage = 'TNT' | 'TITLE' | 'LOADING';
 
-const LOADING_MESSAGES = [
-  'Stacking retro brick walls',
-  'Priming TNT chain blocks',
-  'Polishing arcade paddles',
-  'Calibrating ball physics',
-  'Ready to play',
-];
-
-const TNT_EMBLEM_SRC = '/src/assets/images/tnt_arcade_emblem_1797167277961.jpg';
-
 export function SplashSequence({ onComplete }: SplashSequenceProps) {
   const [stage, setStage] = useState<SplashStage>('TNT');
   const [progress, setProgress] = useState(0);
   const [emblemFailed, setEmblemFailed] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    crazyGames.init().then(() => {
+      if (!active) return;
+      crazyGames.loadingStart();
+    });
+
     const t1 = window.setTimeout(() => {
-      setStage('TITLE');
-    }, 1750);
+      if (active) setStage('TITLE');
+    }, 520);
 
     const t2 = window.setTimeout(() => {
-      setStage('LOADING');
-    }, 3450);
+      if (active) setStage('LOADING');
+    }, 1020);
 
     return () => {
+      active = false;
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
@@ -42,18 +41,18 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
     if (stage !== 'LOADING') return;
     let raf = 0;
     const start = performance.now();
-    const duration = 1700;
+    const duration = 380;
 
     let finishTimeout: number | null = null;
     const tick = (now: number) => {
       const ratio = Math.min(1, (now - start) / duration);
-      // Slight retro stepped feel while staying smooth
-      const eased = 1 - Math.pow(1 - ratio, 2.2);
+      const eased = 1 - Math.pow(1 - ratio, 2);
       setProgress(Math.round(eased * 100));
       if (ratio < 1) {
         raf = window.requestAnimationFrame(tick);
       } else {
-        finishTimeout = window.setTimeout(onComplete, 260);
+        crazyGames.loadingStop();
+        finishTimeout = window.setTimeout(onComplete, 120);
       }
     };
     raf = window.requestAnimationFrame(tick);
@@ -66,18 +65,15 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+        e.preventDefault();
         arcadeAudio.unlock();
+        crazyGames.loadingStop();
         onComplete();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onComplete]);
-
-  const msgIndex = Math.min(
-    LOADING_MESSAGES.length - 1,
-    Math.floor((progress / 100) * LOADING_MESSAGES.length),
-  );
 
   return (
     <div
@@ -93,16 +89,16 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
         {stage === 'TNT' && (
           <motion.div
             key="tnt"
-            initial={{ opacity: 0, scale: 0.92 }}
+            initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.06 }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 1.04 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 flex flex-col items-center text-center"
           >
             {!emblemFailed ? (
-              <div className="mb-6 h-32 w-32 overflow-hidden rounded-lg border border-[#E04F45]/40 bg-[#0E1117] shadow-[0_14px_40px_rgba(224,79,69,0.22)] sm:h-40 sm:w-40">
+              <div className="mb-5 h-28 w-28 overflow-hidden rounded-lg border border-[#E04F45]/40 bg-[#0E1117] shadow-[0_14px_40px_rgba(224,79,69,0.22)] sm:h-36 sm:w-36">
                 <img
-                  src={TNT_EMBLEM_SRC}
+                  src={tntEmblemImg}
                   alt="TNT Studio Emblem"
                   referrerPolicy="no-referrer"
                   onError={() => setEmblemFailed(true)}
@@ -110,15 +106,15 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
                 />
               </div>
             ) : (
-              <div className="mb-6 flex h-32 w-32 items-center justify-center rounded-lg border-2 border-[#F5B731] bg-[#B72D24] sm:h-40 sm:w-40">
+              <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-lg border-2 border-[#F5B731] bg-[#B72D24] sm:h-36 sm:w-36">
                 <span className="font-pixel text-3xl text-[#F5B731]">TNT</span>
               </div>
             )}
 
-            <p className="text-sm font-semibold tracking-[0.26em] text-[#9BA5B7] uppercase sm:text-base">
+            <p className="text-xs font-semibold tracking-[0.26em] text-[#9BA5B7] uppercase sm:text-sm">
               Made By
             </p>
-            <h1 className="font-pixel mt-2 text-5xl font-bold tracking-wider text-[#E04F45] sm:text-6xl">
+            <h1 className="font-pixel mt-2 text-4xl font-bold tracking-wider text-[#E04F45] sm:text-5xl">
               TNT
             </h1>
           </motion.div>
@@ -127,20 +123,16 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
         {stage === 'TITLE' && (
           <motion.div
             key="title"
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 flex flex-col items-center text-center"
           >
-            {/* Miniature decorative retro brick strip */}
-            <div className="mb-6 flex items-center gap-1.5" aria-hidden="true">
-              {['#E04F45', '#F07C2E', '#F5B731', '#36B37E', '#3B82C4'].map((color, idx) => (
-                <motion.span
+            <div className="mb-5 flex items-center gap-1.5" aria-hidden="true">
+              {['#E04F45', '#F07C2E', '#F5B731', '#36B37E', '#3B82C4'].map((color) => (
+                <span
                   key={color}
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.06, duration: 0.25 }}
                   className="h-3.5 w-10 rounded-[2px] border-t-2 border-white/30 shadow-md"
                   style={{ backgroundColor: color }}
                 />
@@ -150,7 +142,7 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
             <h1 className="font-pixel text-4xl font-bold tracking-wide text-[#F2F4F8] sm:text-6xl md:text-7xl">
               Fun<span className="text-[#F5B731]">2</span>Play<span className="text-[#E04F45]">Go</span>
             </h1>
-            <p className="mt-4 text-sm font-medium tracking-[0.18em] text-[#9BA5B7] uppercase sm:text-base">
+            <p className="mt-3 text-sm font-medium tracking-[0.18em] text-[#9BA5B7] uppercase sm:text-base">
               Retro Brick Breaker Arcade
             </p>
           </motion.div>
@@ -159,19 +151,19 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
         {stage === 'LOADING' && (
           <motion.div
             key="loading"
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
+            transition={{ duration: 0.2 }}
             className="relative z-10 flex w-full max-w-md flex-col items-center text-center"
           >
             <h2 className="font-pixel text-2xl font-bold tracking-wide text-[#F2F4F8] sm:text-3xl">
               Fun<span className="text-[#F5B731]">2</span>Play<span className="text-[#E04F45]">Go</span>
             </h2>
 
-            <div className="mt-8 w-full">
+            <div className="mt-7 w-full">
               <div className="mb-2 flex items-center justify-between text-xs text-[#9BA5B7]">
-                <span>{LOADING_MESSAGES[msgIndex]}</span>
+                <span>Preparing arcade arena</span>
                 <span className="font-tabular font-bold text-[#F5B731]">{progress}%</span>
               </div>
 
@@ -186,10 +178,6 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
                 />
               </div>
             </div>
-
-            <p className="mt-5 text-xs text-[#7E899E]">
-              Endless levels · Power-ups · TNT chain blasts
-            </p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -198,6 +186,7 @@ export function SplashSequence({ onComplete }: SplashSequenceProps) {
         type="button"
         onClick={() => {
           arcadeAudio.playClick();
+          crazyGames.loadingStop();
           onComplete();
         }}
         className="fixed right-6 bottom-6 z-20 cursor-pointer border-b border-transparent px-2 py-1 text-xs font-medium tracking-wider text-[#7E899E] transition-colors hover:border-[#F5B731] hover:text-[#F5B731] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5B731]"

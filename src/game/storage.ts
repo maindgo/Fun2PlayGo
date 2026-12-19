@@ -1,7 +1,10 @@
+import { PADDLE_SKINS } from './constants';
+import { crazyGames } from './crazygames';
 import { GameSettings, PlayerProgress } from './types';
 
 const SETTINGS_KEY = 'f2pg_settings_v1';
 const PROGRESS_KEY = 'f2pg_progress_v1';
+const VALID_SKIN_IDS = new Set(PADDLE_SKINS.map((s) => s.id));
 
 export const DEFAULT_SETTINGS: GameSettings = {
   sfxEnabled: true,
@@ -31,12 +34,14 @@ export function createDefaultProgress(): PlayerProgress {
     levelRecords: {},
     totalBricksBroken: 0,
     totalRuns: 0,
+    unlockedSkins: ['classic-steel'],
+    equippedSkin: 'classic-steel',
   };
 }
 
 export function loadSettings(): GameSettings {
   try {
-    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    const raw = crazyGames.dataGetItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
@@ -63,15 +68,15 @@ export function loadSettings(): GameSettings {
 
 export function saveSettings(settings: GameSettings): void {
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    crazyGames.dataSetItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage errors
   }
 }
 
 export function loadProgress(): PlayerProgress {
   try {
-    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    const raw = crazyGames.dataGetItem(PROGRESS_KEY);
     if (!raw) {
       const fresh = createDefaultProgress();
       saveProgress(fresh);
@@ -79,6 +84,15 @@ export function loadProgress(): PlayerProgress {
     }
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
     const defaults = createDefaultProgress();
+    const unlockedRaw = Array.isArray(parsed.unlockedSkins)
+      ? parsed.unlockedSkins.filter((id): id is string => typeof id === 'string' && VALID_SKIN_IDS.has(id))
+      : [];
+    const unlockedSkins = Array.from(new Set(['classic-steel', ...unlockedRaw]));
+    const equippedSkin =
+      typeof parsed.equippedSkin === 'string' && unlockedSkins.includes(parsed.equippedSkin)
+        ? parsed.equippedSkin
+        : 'classic-steel';
+
     return {
       playerId: typeof parsed.playerId === 'string' && parsed.playerId ? parsed.playerId : defaults.playerId,
       coins: typeof parsed.coins === 'number' && parsed.coins >= 0 ? Math.floor(parsed.coins) : 0,
@@ -102,6 +116,9 @@ export function loadProgress(): PlayerProgress {
           : 0,
       totalRuns:
         typeof parsed.totalRuns === 'number' && parsed.totalRuns >= 0 ? Math.floor(parsed.totalRuns) : 0,
+      unlockedSkins,
+      equippedSkin,
+      lastDailyClaim: typeof parsed.lastDailyClaim === 'string' ? parsed.lastDailyClaim : undefined,
     };
   } catch {
     return createDefaultProgress();
@@ -110,9 +127,9 @@ export function loadProgress(): PlayerProgress {
 
 export function saveProgress(progress: PlayerProgress): void {
   try {
-    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+    crazyGames.dataSetItem(PROGRESS_KEY, JSON.stringify(progress));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage errors
   }
 }
 

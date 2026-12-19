@@ -1,49 +1,62 @@
-import { Coins, Layers, Play, Settings, ShoppingBag, Sliders } from 'lucide-react';
+import { Gift, Layers, Play, Settings, ShoppingBag, Sliders } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
-import { GAME_MODES } from '../game/constants';
+import arcadeBgImg from '../assets/images/fun2playgo_arcade_bg_1797167280470.jpg';
+import { GAME_MODES, PADDLE_SKINS } from '../game/constants';
 import { MenuModal, PlayerProgress } from '../game/types';
+import { AttractCanvas } from './AttractCanvas';
 import { BetaBanner } from './BetaBanner';
 
 interface MainMenuProps {
   progress: PlayerProgress;
+  canClaimDaily: boolean;
+  onClaimDaily: () => void;
   onStartGame: () => void;
   onOpenModal: (modal: MenuModal) => void;
 }
 
-const ARCADE_BG_SRC = '/src/assets/images/fun2playgo_arcade_bg_1797167280470.jpg';
-
-export function MainMenu({ progress, onStartGame, onOpenModal }: MainMenuProps) {
+export function MainMenu({
+  progress,
+  canClaimDaily,
+  onClaimDaily,
+  onStartGame,
+  onOpenModal,
+}: MainMenuProps) {
   const [bgFailed, setBgFailed] = useState(false);
   const currentMode = GAME_MODES[progress.selectedMode];
+  const currentSkin = PADDLE_SKINS.find((s) => s.id === progress.equippedSkin) ?? PADDLE_SKINS[0];
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[#0E1117]">
-      {/* Top Scrolling BETA Announcement Banner */}
+      {/* Top Scrolling Feature Ticker */}
       <BetaBanner />
 
-      {/* Generated Retro Arcade Backdrop */}
+      {/* Bundled Relative Retro Arcade Backdrop */}
       {!bgFailed && (
         <div className="pointer-events-none absolute inset-0 z-0">
           <img
-            src={ARCADE_BG_SRC}
+            src={arcadeBgImg}
             alt="Retro arcade cabinet hall background"
             referrerPolicy="no-referrer"
             onError={() => setBgFailed(true)}
-            className="h-full w-full object-cover object-center opacity-55"
+            className="h-full w-full object-cover object-center opacity-35"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#0E1117]/85 via-[#0E1117]/72 to-[#0E1117]/95" />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(245,183,49,0.09)_0%,rgba(14,17,23,0)_58%)]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0E1117]/82 via-[#0E1117]/74 to-[#0E1117]/94" />
         </div>
       )}
-      <div className="pointer-events-none absolute inset-0 z-0 arcade-scanlines opacity-20" />
+
+      {/* Live AI-played brick breaker attract mode */}
+      <AttractCanvas />
+
+      <div className="pointer-events-none absolute inset-0 z-[2] bg-[radial-gradient(circle_at_50%_46%,rgba(14,17,23,0.72)_0%,rgba(14,17,23,0.22)_58%,rgba(14,17,23,0.58)_100%)]" />
+      <div className="pointer-events-none absolute inset-0 z-[2] arcade-scanlines opacity-18" />
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-10">
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-8">
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           className="flex w-full max-w-xl flex-col items-center text-center"
         >
           {/* Decorative pixel brick motif */}
@@ -79,7 +92,7 @@ export function MainMenu({ progress, onStartGame, onOpenModal }: MainMenuProps) 
           {/* 5 Core Arcade Menu Options */}
           <nav
             aria-label="Main menu"
-            className="mt-9 flex w-full max-w-sm flex-col gap-3"
+            className="mt-8 flex w-full max-w-sm flex-col gap-3"
           >
             <button
               type="button"
@@ -88,7 +101,7 @@ export function MainMenu({ progress, onStartGame, onOpenModal }: MainMenuProps) 
             >
               <Play className="h-4 w-4 fill-current" aria-hidden="true" />
               <span className="font-pixel">
-                {progress.selectedLevel > 1 ? `Start Level ${progress.selectedLevel}` : 'Start Game'}
+                {progress.selectedLevel > 1 ? `Play Level ${progress.selectedLevel}` : 'Play Now'}
               </span>
             </button>
 
@@ -129,24 +142,31 @@ export function MainMenu({ progress, onStartGame, onOpenModal }: MainMenuProps) 
                 <span>Store</span>
               </button>
             </div>
+            {canClaimDaily && (
+              <button
+                type="button"
+                onClick={onClaimDaily}
+                className="arcade-btn mt-1 flex w-full cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-[#36B37E]/55 bg-[#152922]/95 px-4 py-2.5 text-xs font-bold text-[#6CE2AE] hover:bg-[#1B352C] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36B37E]"
+              >
+                <Gift className="h-4 w-4" aria-hidden="true" />
+                <span>Claim Daily Bonus (+50 Coins)</span>
+              </button>
+            )}
           </nav>
 
-          {/* Active Mode Summary & Quiet Coin Hint */}
+          {/* Active Mode & Equipped Paddle Summary */}
           <div className="mt-7 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-[#9BA5B7]">
             <span>Mode: <strong className="text-[#F2F4F8]">{currentMode.name}</strong></span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Coins className="h-3.5 w-3.5 text-[#F5B731]" aria-hidden="true" />
-              Paddle Store coming soon
-            </span>
+            <span>Paddle: <strong className="text-[#F5B731]">{currentSkin.name}</strong></span>
           </div>
         </motion.div>
       </main>
 
-      {/* Quiet Footer — expressly NO Sign In / Sign Up buttons yet */}
+      {/* Clean Arcade Footer — Zero external links or coming-soon notices */}
       <footer className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-[#0E1117]/80 px-6 py-3 text-xs text-[#7E899E]">
-        <span>Fun2PlayGo · Created by TNT</span>
-        <span>Player accounts (Sign In / Sign Up) coming soon</span>
+        <span>Fun2PlayGo · Made by TNT</span>
+        <span>Mouse, Touch, or Arrow Keys to Play</span>
       </footer>
     </div>
   );

@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Coins,
+  Film,
   Heart,
   Home,
   Pause,
@@ -13,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { arcadeAudio } from '../game/audio';
 import { ARENA_HEIGHT, ARENA_WIDTH, GAME_MODES } from '../game/constants';
+import { crazyGames } from '../game/crazygames';
 import { BrickBreakerEngine } from '../game/engine';
 import { GameModeId, GameSettings, HudSnapshot } from '../game/types';
 
@@ -21,7 +23,9 @@ interface GameViewProps {
   mode: GameModeId;
   bestScore: number;
   coinsTotal: number;
+  equippedSkin: string;
   settings: GameSettings;
+  platformMuted: boolean;
   onToggleMute: () => void;
   onCoinsEarned: (amount: number) => void;
   onLevelComplete: (data: {
@@ -67,7 +71,9 @@ export function GameView({
   mode,
   bestScore,
   coinsTotal,
+  equippedSkin,
   settings,
+  platformMuted,
   onToggleMute,
   onCoinsEarned,
   onLevelComplete,
@@ -83,6 +89,9 @@ export function GameView({
     bestScore,
     coinsTotal,
   });
+  const [revivedThisRun, setRevivedThisRun] = useState(false);
+  const [adPending, setAdPending] = useState(false);
+  const [adFeedback, setAdFeedback] = useState<string | null>(null);
 
   const callbacksRef = useRef({
     onCoinsEarned,
@@ -100,18 +109,28 @@ export function GameView({
       {
         onHudUpdate: (snapshot) => setHud(snapshot),
         onCoinsEarned: (amount) => callbacksRef.current.onCoinsEarned(amount),
-        onLevelComplete: (data) => callbacksRef.current.onLevelComplete(data),
-        onGameOver: (data) => callbacksRef.current.onGameOver(data),
+        onLevelComplete: (data) => {
+          crazyGames.gameplayStop();
+          crazyGames.happytime();
+          callbacksRef.current.onLevelComplete(data);
+        },
+        onGameOver: (data) => {
+          crazyGames.gameplayStop();
+          callbacksRef.current.onGameOver(data);
+        },
       },
       bestScore,
       coinsTotal,
       settings,
+      equippedSkin,
     );
     engineRef.current = engine;
     arcadeAudio.setMusicPlaying(true);
     engine.startNewRun(initialLevel, mode);
+    crazyGames.gameplayStart();
 
     return () => {
+      crazyGames.gameplayStop();
       arcadeAudio.setMusicPlaying(false);
       engine.destroy();
       engineRef.current = null;
@@ -120,9 +139,22 @@ export function GameView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialLevel, mode]);
 
+  // Sync CrazyGames gameplayStart/gameplayStop when phase changes (e.g. pause / resume)
+  useEffect(() => {
+    if (hud.phase === 'ACTIVE' || hud.phase === 'READY') {
+      crazyGames.gameplayStart();
+    } else {
+      crazyGames.gameplayStop();
+    }
+  }, [hud.phase]);
+
   useEffect(() => {
     engineRef.current?.updateSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    engineRef.current?.setPaddleSkin(equippedSkin);
+  }, [equippedSkin]);
 
   useEffect(() => {
     engineRef.current?.updateBestScore(bestScore);
@@ -132,13 +164,61 @@ export function GameView({
     engineRef.current?.syncTotalCoins(coinsTotal);
   }, [coinsTotal]);
 
-  const audioMuted = !settings.sfxEnabled && !settings.musicEnabled;
+  const handleNextLevel = async () => {
+    if (adPending) return;
+    setAdFeedback(null);
+    // Natural break midgame ad every 2 cleared levels
+    if (hud.level % 2 === 0) {
+      setAdPending(true);
+      await crazyGames.requestAd('midgame', {
+        onPauseForAd: () => engineRef.current?.pauseForAd(),
+        onResumeAfterAd: () => engineRef.current?.resumeAfterAd(),
+      });
+      setAdPending(false);
+    }
+    engineRef.current?.nextLevel();
+  };
+
+  const handlePlayAgain = async () => {
+    if (adPending) return;
+    setAdFeedback(null);
+    setAdPending(true);
+    await crazyGames.requestAd('midgame', {
+      onPauseForAd: () => engineRef.current?.pauseForAd(),
+      onResumeAfterAd: () => engineRef.current?.resumeAfterAd(),
+    });
+    setAdPending(false);
+    setRevivedThisRun(false);
+    engineRef.current?.restartLevel();
+  };
+
+  const handleRewardedRevive = async () => {
+    if (adPending || revivedThisRun) return;
+    setAdPending(true);
+    setAdFeedback(null);
+    const rewarded = await crazyGames.requestAd('rewarded', {
+      onPauseForAd: () => engineRef.current?.pauseForAd(),
+      onResumeAfterAd: () => engineRef.current?.resumeAfterAd(),
+    });
+    setAdPending(false);
+    if (rewarded) {
+      setRevivedThisRun(true);
+      engineRef.current?.reviveFromAd();
+    } else {
+      setAdFeedback('Ad unavailable right now. Use Play Again to start fresh.');
+    }
+  };
+
+  const audioMuted = platformMuted || (!settings.sfxEnabled && !settings.musicEnabled);
   const modeCfg = GAME_MODES[hud.mode];
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col items-center justify-between bg-[#0E1117] px-3 py-3 sm:px-6 sm:py-4">
+    <div
+      className="relative flex h-dvh w-full flex-col items-center justify-between overflow-hidden bg-[#0E1117] px-3 py-2.5 sm:px-6 sm:py-3.5"
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {/* Unobtrusive Top Arcade HUD */}
-      <header className="flex w-full max-w-[960px] items-center justify-between gap-3 border-b border-white/10 pb-2.5">
+      <header className="flex w-full max-w-[960px] items-center justify-between gap-3 border-b border-white/10 pb-2">
         {/* Left: Score & Best */}
         <div className="flex items-center gap-4 text-xs sm:text-sm">
           <div>
@@ -199,9 +279,11 @@ export function GameView({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={platformMuted}
             onClick={onToggleMute}
             aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[4px] border border-white/12 bg-[#161B25] text-[#C5CEDE] transition-colors hover:border-[#F5B731] hover:text-[#F5B731]"
+            title={platformMuted ? 'Muted by platform' : audioMuted ? 'Unmute audio' : 'Mute audio'}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[4px] border border-white/12 bg-[#161B25] text-[#C5CEDE] transition-colors hover:border-[#F5B731] hover:text-[#F5B731] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {audioMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -227,13 +309,13 @@ export function GameView({
       </header>
 
       {/* Main Game Canvas Frame */}
-      <main className="relative my-auto flex w-full max-w-[960px] flex-1 items-center justify-center py-2">
-        <div className="relative w-full overflow-hidden rounded-[6px] border border-white/14 bg-[#0B0F17] shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+      <main className="relative my-auto flex min-h-0 w-full max-w-[960px] flex-1 items-center justify-center py-2">
+        <div className="relative flex max-h-full w-full items-center justify-center overflow-hidden rounded-[6px] border border-white/14 bg-[#0B0F17] shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
           <canvas
             ref={canvasRef}
             width={ARENA_WIDTH}
             height={ARENA_HEIGHT}
-            className="block aspect-[3/2] max-h-[74dvh] w-full touch-none select-none cursor-crosshair"
+            className="block aspect-[3/2] max-h-[75dvh] w-full touch-none select-none cursor-crosshair"
             aria-label="Fun2PlayGo Brick Breaker Arena"
           />
 
@@ -241,7 +323,7 @@ export function GameView({
           <div className="pointer-events-none absolute inset-0 arcade-scanlines opacity-15" />
 
           {/* PAUSED OVERLAY */}
-          {hud.phase === 'PAUSED' && (
+          {hud.phase === 'PAUSED' && !adPending && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0E1117]/82 px-6 text-center backdrop-blur-xs">
               <h2 className="font-pixel text-3xl font-bold text-[#F5B731]">Paused</h2>
               <p className="mt-2 text-xs text-[#9BA5B7]">
@@ -314,14 +396,18 @@ export function GameView({
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
                 <button
                   type="button"
-                  onClick={() => engineRef.current?.nextLevel()}
-                  className="arcade-btn arcade-btn-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] bg-[#F5B731] px-6 py-3 text-sm font-bold text-[#0E1117] whitespace-nowrap shrink-0"
+                  disabled={adPending}
+                  onClick={handleNextLevel}
+                  className="arcade-btn arcade-btn-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] bg-[#F5B731] px-6 py-3 text-sm font-bold text-[#0E1117] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0"
                 >
-                  <span className="font-pixel">Next Level {hud.level + 1}</span>
+                  <span className="font-pixel">
+                    {adPending ? 'Loading...' : `Next Level ${hud.level + 1}`}
+                  </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  disabled={adPending}
                   onClick={onExitToMenu}
                   className="arcade-btn inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-white/14 bg-[#1E2533] px-5 py-3 text-sm font-semibold text-[#F2F4F8] whitespace-nowrap shrink-0"
                 >
@@ -356,30 +442,49 @@ export function GameView({
                 </span>
               </div>
 
-              <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                {!revivedThisRun && (
+                  <button
+                    type="button"
+                    disabled={adPending}
+                    onClick={handleRewardedRevive}
+                    className="arcade-btn inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-[#36B37E]/60 bg-[#36B37E] px-5 py-3 text-sm font-bold text-[#062116] hover:bg-[#43C78F] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0"
+                  >
+                    <Film className="h-4 w-4" aria-hidden="true" />
+                    <span>{adPending ? 'Loading...' : 'Continue (Watch Ad)'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => engineRef.current?.restartLevel()}
-                  className="arcade-btn arcade-btn-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] bg-[#F5B731] px-6 py-3 text-sm font-bold text-[#0E1117] whitespace-nowrap shrink-0"
+                  disabled={adPending}
+                  onClick={handlePlayAgain}
+                  className="arcade-btn arcade-btn-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] bg-[#F5B731] px-6 py-3 text-sm font-bold text-[#0E1117] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
                   <span className="font-pixel">Play Again</span>
                 </button>
+
                 <button
                   type="button"
+                  disabled={adPending}
                   onClick={onExitToMenu}
                   className="arcade-btn inline-flex cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-white/14 bg-[#1E2533] px-5 py-3 text-sm font-semibold text-[#F2F4F8] whitespace-nowrap shrink-0"
                 >
                   <span>Main Menu</span>
                 </button>
               </div>
+
+              {adFeedback && (
+                <p className="mt-3 text-xs text-[#C5CEDE]">{adFeedback}</p>
+              )}
             </div>
           )}
         </div>
       </main>
 
       {/* Bottom Active Power-Up Strip & Quiet Controls Line */}
-      <footer className="flex min-h-[34px] w-full max-w-[960px] flex-wrap items-center justify-between gap-2 pt-2 text-xs text-[#8D99AE]">
+      <footer className="flex min-h-[30px] w-full max-w-[960px] flex-wrap items-center justify-between gap-2 pt-1.5 text-xs text-[#8D99AE]">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {hud.activePowerUps.length === 0 && !hud.shieldActive ? (
             <span>Bricks left: <strong className="font-tabular text-[#C5CEDE]">{hud.bricksRemaining}/{hud.bricksTotal}</strong></span>

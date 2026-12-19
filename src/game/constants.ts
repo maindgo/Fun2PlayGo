@@ -1,9 +1,12 @@
 import { GameModeConfig, GameModeId, PaddleSkinPreview, PowerUpMeta, PowerUpType } from './types';
 
-export const ADMIN_EMAIL = 'fun2playgo@gmail.com';
-
-export const BETA_BANNER_TEXT =
-  'This Game is in BETA Version , We Have Come with Lots of Features and More Updates Coming Soon!';
+export const ARCADE_TICKER_ITEMS = [
+  'Endless Retro Brick Breaker',
+  'TNT Chain Explosions',
+  '9 Classic Power-Ups',
+  '4 Arcade Game Modes',
+  'Unlock Custom Paddles in the Store',
+];
 
 export const ARENA_WIDTH = 900;
 export const ARENA_HEIGHT = 600;

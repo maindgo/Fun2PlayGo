@@ -3,6 +3,7 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   GAME_MODES,
+  PADDLE_SKINS,
   POWER_UP_META,
   POWER_UP_WEIGHTS,
 } from './constants';
@@ -18,6 +19,7 @@ import {
   GameSettings,
   HudSnapshot,
   LaserBolt,
+  PaddleSkinPreview,
   Particle,
   PlayPhase,
   PowerUpType,
@@ -110,6 +112,7 @@ export class BrickBreakerEngine {
   private coinsTotal = 0;
   private bricksTotal = 0;
   private bricksBrokenRun = 0;
+  private bricksBrokenSinceFlush = 0;
   private combo = 0;
   private maxCombo = 0;
   private levelBonus = 0;
@@ -134,6 +137,8 @@ export class BrickBreakerEngine {
 
   private shakeMagnitude = 0;
   private hitPause = 0;
+  private equippedSkin: PaddleSkinPreview = PADDLE_SKINS[0];
+  private phaseBeforeAd: PlayPhase | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -141,6 +146,7 @@ export class BrickBreakerEngine {
     initialBestScore: number,
     initialCoins: number,
     settings: GameSettings,
+    equippedSkinId = 'classic-steel',
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -152,6 +158,7 @@ export class BrickBreakerEngine {
     this.bestScore = initialBestScore;
     this.coinsTotal = initialCoins;
     this.settings = { ...settings };
+    this.setPaddleSkin(equippedSkinId);
 
     this.initStars();
     this.bindEvents();
@@ -190,6 +197,7 @@ export class BrickBreakerEngine {
     this.score = 0;
     this.coinsRun = 0;
     this.bricksBrokenRun = 0;
+    this.bricksBrokenSinceFlush = 0;
     this.combo = 0;
     this.maxCombo = 0;
     this.lives = modeCfg.lives;
@@ -208,9 +216,49 @@ export class BrickBreakerEngine {
       this.score = 0;
       this.coinsRun = 0;
       this.bricksBrokenRun = 0;
+      this.bricksBrokenSinceFlush = 0;
       this.lives = modeCfg.lives;
     }
     this.loadLevel(this.level, true);
+  }
+
+  public setPaddleSkin(skinId: string): void {
+    const found = PADDLE_SKINS.find((s) => s.id === skinId);
+    this.equippedSkin = found ?? PADDLE_SKINS[0];
+  }
+
+  public pauseForAd(): void {
+    if (this.phaseBeforeAd === null) {
+      this.phaseBeforeAd = this.phase;
+    }
+    if (this.phase === 'ACTIVE' || this.phase === 'READY') {
+      this.phase = 'PAUSED';
+      this.pushHud(true);
+    }
+  }
+
+  public resumeAfterAd(): void {
+    if (this.phaseBeforeAd !== null) {
+      const prev = this.phaseBeforeAd;
+      this.phaseBeforeAd = null;
+      if (this.phase === 'PAUSED' && (prev === 'ACTIVE' || prev === 'READY')) {
+        this.phase = this.balls.some((b) => b.stuck) ? 'READY' : 'ACTIVE';
+        this.lastTimestamp = performance.now();
+        this.pushHud(true);
+      }
+    }
+  }
+
+  public reviveFromAd(): void {
+    if (this.phase !== 'GAME_OVER') return;
+    this.lives = this.mode === 'HARDCORE' ? 1 : 2;
+    this.shieldActive = true;
+    this.paddleX = ARENA_WIDTH / 2;
+    this.spawnInitialBall();
+    this.phase = 'READY';
+    this.lastTimestamp = performance.now();
+    this.spawnFloatingText(ARENA_WIDTH / 2, PADDLE_Y - 42, 'REVIVED!', '#36B37E', 1.25);
+    this.pushHud(true);
   }
 
   public togglePause(): void {
@@ -397,6 +445,15 @@ export class BrickBreakerEngine {
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    if (
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === ' '
+    ) {
+      e.preventDefault();
+    }
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       this.keysLeft = true;
       this.pointerTargetX = null;
@@ -407,7 +464,6 @@ export class BrickBreakerEngine {
       this.lastPointerRawX = null;
     } else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
       if (this.phase === 'READY' || this.phase === 'ACTIVE') {
-        e.preventDefault();
         this.spaceHeld = true;
         this.launchOrFire();
       }
@@ -435,10 +491,21 @@ export class BrickBreakerEngine {
     }
   };
 
+  private handleWindowBlur = (): void => {
+    this.keysLeft = false;
+    this.keysRight = false;
+    this.spaceHeld = false;
+    if (this.phase === 'ACTIVE') {
+      this.phase = 'PAUSED';
+      this.pushHud(true);
+    }
+  };
+
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
     document.addEventListener('visibilitychange', this.handleVisibility);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
@@ -449,6 +516,7 @@ export class BrickBreakerEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
@@ -611,10 +679,17 @@ export class BrickBreakerEngine {
         if (ball.x - ball.r <= 8) {
           ball.x = 8 + ball.r;
           ball.vx = Math.abs(ball.vx);
+          // Anti-stuck: nudge flat horizontal bounces gently downward/upward
+          if (Math.abs(ball.vy) < targetSpeed * 0.22) {
+            ball.vy = (ball.vy >= 0 ? 1 : -1) * targetSpeed * 0.28;
+          }
           arcadeAudio.playWallHit();
         } else if (ball.x + ball.r >= ARENA_WIDTH - 8) {
           ball.x = ARENA_WIDTH - 8 - ball.r;
           ball.vx = -Math.abs(ball.vx);
+          if (Math.abs(ball.vy) < targetSpeed * 0.22) {
+            ball.vy = (ball.vy >= 0 ? 1 : -1) * targetSpeed * 0.28;
+          }
           arcadeAudio.playWallHit();
         }
 
@@ -766,6 +841,7 @@ export class BrickBreakerEngine {
     // Destroy brick
     this.bricks.splice(idx, 1);
     this.bricksBrokenRun += 1;
+    this.bricksBrokenSinceFlush += 1;
 
     const modeCfg = GAME_MODES[this.mode];
     const comboMult = 1 + Math.min(2.5, Math.floor(this.combo / 3) * 0.25);
@@ -842,8 +918,8 @@ export class BrickBreakerEngine {
       type: chosen,
       x,
       y,
-      w: 38,
-      h: 18,
+      w: 50,
+      h: 20,
       vy: 145 + Math.min(45, this.level * 2),
       pulse: Math.random() * Math.PI * 2,
     });
@@ -958,6 +1034,15 @@ export class BrickBreakerEngine {
 
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const coin = this.coins[i];
+      // Gentle magnetic pull toward paddle when coin approaches player zone
+      const dx = this.paddleX - coin.x;
+      const dy = PADDLE_Y - coin.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < 145 && coin.y > ARENA_HEIGHT * 0.56) {
+        const pull = (1 - dist / 145) * 420;
+        coin.vx += (dx / dist) * pull * dt;
+        coin.vy += (dy / dist) * pull * dt * 0.35;
+      }
       coin.y += coin.vy * dt;
       coin.x += coin.vx * dt;
       coin.spin += dt * 7;
@@ -1087,12 +1172,26 @@ export class BrickBreakerEngine {
     if (this.score > this.bestScore) this.bestScore = this.score;
 
     this.awardCoins(bonusCoins);
+
+    // Celebratory pixel confetti burst on stage clear
+    const confettiColors = ['#F5B731', '#E04F45', '#36B37E', '#3B82C4', '#FFF0B3'];
+    for (let i = 0; i < 4; i++) {
+      const fx = 160 + i * 190;
+      const fy = 170 + (i % 2) * 55;
+      confettiColors.forEach((c) => {
+        this.spawnParticles(fx, fy, c, 4, 240);
+      });
+    }
+
+    const flushedBricks = this.bricksBrokenSinceFlush;
+    this.bricksBrokenSinceFlush = 0;
+
     this.callbacks.onLevelComplete({
       level: this.level,
       score: Math.round(this.score),
       stars,
       bonusCoins,
-      bricksBroken: this.bricksBrokenRun,
+      bricksBroken: flushedBricks,
     });
     this.pushHud(true);
   }
@@ -1101,10 +1200,12 @@ export class BrickBreakerEngine {
     this.phase = 'GAME_OVER';
     arcadeAudio.playGameOver();
     if (this.score > this.bestScore) this.bestScore = this.score;
+    const flushedBricks = this.bricksBrokenSinceFlush;
+    this.bricksBrokenSinceFlush = 0;
     this.callbacks.onGameOver({
       level: this.level,
       score: Math.round(this.score),
-      bricksBroken: this.bricksBrokenRun,
+      bricksBroken: flushedBricks,
     });
     this.pushHud(true);
   }
@@ -1194,15 +1295,27 @@ export class BrickBreakerEngine {
       ctx.fillRect(st.x, st.y, st.size, st.size);
     }
 
-    // Arena border rails (classic arcade frame)
+    // Arena border rails (classic arcade frame with combo heat glow)
+    const isHotCombo = this.combo >= 5;
+    const railPulse = isHotCombo ? 0.55 + 0.35 * Math.sin(this.elapsedTime * 10) : 0.35;
     ctx.fillStyle = '#252E3F';
     ctx.fillRect(0, 0, 8, ARENA_HEIGHT);
     ctx.fillRect(ARENA_WIDTH - 8, 0, 8, ARENA_HEIGHT);
     ctx.fillRect(0, 0, ARENA_WIDTH, 8);
-    ctx.fillStyle = 'rgba(245, 183, 49, 0.35)';
+    ctx.fillStyle = isHotCombo
+      ? `rgba(240, 124, 46, ${railPulse})`
+      : `rgba(245, 183, 49, ${railPulse})`;
     ctx.fillRect(6, 0, 2, ARENA_HEIGHT);
     ctx.fillRect(ARENA_WIDTH - 8, 0, 2, ARENA_HEIGHT);
     ctx.fillRect(0, 6, ARENA_WIDTH, 2);
+
+    // Stage clear progress bar tucked along top rail
+    if (this.bricksTotal > 0) {
+      const doneRatio = clamp(1 - this.countRemainingBricks() / this.bricksTotal, 0, 1);
+      const barW = (ARENA_WIDTH - 16) * doneRatio;
+      ctx.fillStyle = doneRatio > 0.75 ? '#36B37E' : '#F5B731';
+      ctx.fillRect(8, 2, barW, 3);
+    }
 
     // Floor Shield energy barrier
     if (this.shieldActive) {
@@ -1277,15 +1390,46 @@ export class BrickBreakerEngine {
     }
     ctx.globalAlpha = 1;
 
-    // Subtle ready prompt right above paddle
+    // Aim trajectory dots & crisp ready prompt when ball is waiting to launch
     if (this.phase === 'READY') {
+      const stuckBall = this.balls.find((b) => b.stuck);
+      if (stuckBall) {
+        const offsetRatio = clamp(stuckBall.stickOffset / (this.paddleWidth * 0.5), -0.8, 0.8);
+        const angle = -Math.PI / 2 + offsetRatio * 0.72;
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        for (let step = 1; step <= 6; step++) {
+          const dotX = stuckBall.x + dx * (step * 22);
+          const dotY = stuckBall.y + dy * (step * 22);
+          ctx.globalAlpha = 0.85 - step * 0.11;
+          ctx.fillStyle = '#F5B731';
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, Math.max(1.8, 3.6 - step * 0.3), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
       const pulse = 0.65 + 0.35 * Math.sin(this.elapsedTime * 5);
       ctx.globalAlpha = pulse;
       ctx.font = '700 13px "Silkscreen", monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#F5B731';
-      ctx.fillText('CLICK OR PRESS SPACE TO LAUNCH', ARENA_WIDTH / 2, PADDLE_Y - 58);
+      ctx.fillText('TAP, CLICK, OR SPACE TO LAUNCH', ARENA_WIDTH / 2, PADDLE_Y - 58);
       ctx.globalAlpha = 1;
+    }
+
+    // Live Combo Heat callout tucked subtly in top-right inner corner during active streaks
+    if (this.phase === 'ACTIVE' && this.combo >= 3) {
+      const mult = 1 + Math.min(2.5, Math.floor(this.combo / 3) * 0.25);
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.font = '700 14px "Silkscreen", monospace';
+      ctx.fillStyle = '#090C12';
+      ctx.fillText(`${this.combo}× (${mult.toFixed(2).replace(/\.00$/, '')}x)`, ARENA_WIDTH - 20, 34);
+      ctx.fillStyle = this.combo >= 8 ? '#E04F45' : '#F5B731';
+      ctx.fillText(`${this.combo}× (${mult.toFixed(2).replace(/\.00$/, '')}x)`, ARENA_WIDTH - 22, 32);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1391,32 +1535,37 @@ export class BrickBreakerEngine {
     const h = PADDLE_H - squashY * 0.4;
     const x = this.paddleX - w / 2;
     const y = PADDLE_Y + squashY;
+    const skin = this.equippedSkin;
 
     // Ground glow
     ctx.fillStyle =
       (this.timers.LASER ?? 0) > 0
-        ? 'rgba(224, 79, 69, 0.25)'
+        ? 'rgba(224, 79, 69, 0.28)'
         : (this.timers.FIRE ?? 0) > 0
-          ? 'rgba(240, 124, 46, 0.25)'
-          : 'rgba(245, 183, 49, 0.16)';
+          ? 'rgba(240, 124, 46, 0.28)'
+          : skin.glowColor;
     ctx.fillRect(x - 4, y - 3, w + 8, h + 8);
 
-    // Classic Arcade Steel paddle
+    // Equipped custom paddle body gradient
     const bodyGrad = ctx.createLinearGradient(0, y, 0, y + h);
-    bodyGrad.addColorStop(0, '#E3E9F2');
-    bodyGrad.addColorStop(0.55, '#9AA6B8');
-    bodyGrad.addColorStop(1, '#586478');
+    bodyGrad.addColorStop(0, skin.bodyGradient[0]);
+    bodyGrad.addColorStop(1, skin.bodyGradient[1]);
     ctx.fillStyle = bodyGrad;
     ctx.fillRect(x, y, w, h);
 
     // End bumpers
-    ctx.fillStyle = (this.timers.LASER ?? 0) > 0 ? '#E04F45' : '#D6453D';
+    ctx.fillStyle = (this.timers.LASER ?? 0) > 0 ? '#E04F45' : skin.tipColor;
     ctx.fillRect(x, y, 12, h);
     ctx.fillRect(x + w - 12, y, 12, h);
 
-    // Gold center notch
-    ctx.fillStyle = (this.timers.CATCH ?? 0) > 0 ? '#9C82E8' : '#F5B731';
+    // Center accent notch
+    ctx.fillStyle = (this.timers.CATCH ?? 0) > 0 ? '#9C82E8' : skin.accentColor;
     ctx.fillRect(this.paddleX - 10, y + 3, 20, h - 6);
+
+    // Decorative rivets matching Store preview
+    ctx.fillStyle = skin.rivetColor;
+    ctx.fillRect(x + 17, y + h / 2 - 2, 4, 4);
+    ctx.fillRect(x + w - 21, y + h / 2 - 2, 4, 4);
 
     // Laser turrets when active
     if ((this.timers.LASER ?? 0) > 0) {
@@ -1429,7 +1578,7 @@ export class BrickBreakerEngine {
     }
 
     // Top specular line
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.fillRect(x + 1, y + 1, w - 2, 2);
   }
 
@@ -1484,25 +1633,42 @@ export class BrickBreakerEngine {
     const meta = POWER_UP_META[pu.type];
     const halfW = pu.w / 2;
     const halfH = pu.h / 2;
+    const shortLabels: Record<PowerUpType, string> = {
+      WIDE: 'WIDE',
+      MULTI: '×3',
+      FIRE: 'FIRE',
+      LASER: 'LASER',
+      SLOW: 'SLOW',
+      LIFE: '+1UP',
+      CATCH: 'HOLD',
+      SHIELD: 'SHLD',
+      COINS: 'COIN',
+    };
+
+    // Soft outer halo so players spot drops instantly
+    ctx.fillStyle = meta.color;
+    ctx.globalAlpha = 0.22 + 0.08 * Math.sin(pu.pulse);
+    ctx.fillRect(pu.x - halfW - 3, pu.y - halfH - 3, pu.w + 6, pu.h + 6);
+    ctx.globalAlpha = 1;
 
     // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
     ctx.fillRect(pu.x - halfW + 2, pu.y - halfH + 3, pu.w, pu.h);
 
     // Capsule box
     ctx.fillStyle = meta.color;
     ctx.fillRect(pu.x - halfW, pu.y - halfH, pu.w, pu.h);
 
-    // Retro border
+    // Retro highlight border
     ctx.strokeStyle = Math.sin(pu.pulse) > 0 ? '#FFFFFF' : 'rgba(14,17,23,0.75)';
     ctx.lineWidth = 2;
     ctx.strokeRect(pu.x - halfW + 1, pu.y - halfH + 1, pu.w - 2, pu.h - 2);
 
-    ctx.font = '700 11px "Silkscreen", monospace';
+    ctx.font = '700 9.5px "Silkscreen", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = meta.textColor;
-    ctx.fillText(meta.code, pu.x, pu.y + 0.5);
+    ctx.fillText(shortLabels[pu.type], pu.x, pu.y + 0.5);
     ctx.textBaseline = 'alphabetic';
   }
 

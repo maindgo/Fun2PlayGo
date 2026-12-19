@@ -1,6 +1,6 @@
 {
   "name": "Fun2PlayGo",
-  "description": "A retro brick breaker arcade game made by TNT with power-ups, TNT blasts, multiple modes, endless levels, and customizable paddles coming soon.",
+  "description": "A retro brick breaker arcade game made by TNT with power-ups, TNT blasts, multiple modes, endless levels, and unlockable custom paddles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

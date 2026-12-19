@@ -9,6 +9,7 @@ class ArcadeAudio {
     musicVolume: 0.42,
     sensitivity: 1.0,
   };
+  private platformMuted = false;
   private musicTimer: number | null = null;
   private musicStep = 0;
   private musicActive = false;
@@ -27,9 +28,34 @@ class ArcadeAudio {
     116.54, 0, 130.81, 0, 98.0, 0, 130.81, 0,
   ];
 
+  public setPlatformMuted(muted: boolean): void {
+    this.platformMuted = muted;
+    if (muted) {
+      this.stopMusicLoop();
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {
+          // Ignore
+        });
+      }
+    } else {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {
+          // Ignore until next user gesture
+        });
+      }
+      if (this.musicActive && this.settings.musicEnabled && this.settings.musicVolume > 0.001 && this.ctx) {
+        this.startMusicLoop();
+      }
+    }
+  }
+
+  public isPlatformMuted(): boolean {
+    return this.platformMuted;
+  }
+
   public updateSettings(next: GameSettings): void {
     this.settings = { ...next };
-    if (!this.settings.musicEnabled || this.settings.musicVolume <= 0.001) {
+    if (this.platformMuted || !this.settings.musicEnabled || this.settings.musicVolume <= 0.001) {
       this.stopMusicLoop();
     } else if (this.musicActive && this.musicTimer === null && this.ctx) {
       this.startMusicLoop();
@@ -37,7 +63,7 @@ class ArcadeAudio {
   }
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.platformMuted) return;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
@@ -56,7 +82,7 @@ class ArcadeAudio {
 
   public setMusicPlaying(shouldPlay: boolean): void {
     this.musicActive = shouldPlay;
-    if (shouldPlay && this.settings.musicEnabled && this.settings.musicVolume > 0.001) {
+    if (!this.platformMuted && shouldPlay && this.settings.musicEnabled && this.settings.musicVolume > 0.001) {
       this.startMusicLoop();
     } else {
       this.stopMusicLoop();
@@ -64,10 +90,10 @@ class ArcadeAudio {
   }
 
   private startMusicLoop(): void {
-    if (this.musicTimer !== null || !this.ctx) return;
+    if (this.platformMuted || this.musicTimer !== null || !this.ctx) return;
     const stepMs = 155; // ~97 BPM eighth notes — upbeat retro brick breaker groove
     this.musicTimer = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (this.platformMuted || !this.ctx || this.ctx.state !== 'running') return;
       if (!this.settings.musicEnabled || this.settings.musicVolume <= 0.001) return;
 
       const idx = this.musicStep % this.leadNotes.length;
@@ -138,7 +164,7 @@ class ArcadeAudio {
     volumeScale = 0.2,
     delay = 0,
   ): void {
-    if (!this.settings.sfxEnabled || this.settings.sfxVolume <= 0.001) return;
+    if (this.platformMuted || !this.settings.sfxEnabled || this.settings.sfxVolume <= 0.001) return;
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime + delay;
@@ -200,7 +226,6 @@ class ArcadeAudio {
   public playTntExplosion(): void {
     this.tone(160, 42, 0.32, 'sawtooth', 0.28);
     this.tone(95, 38, 0.38, 'square', 0.22, 0.02);
-    // Crisp crackle burst
     this.tone(420, 80, 0.16, 'sawtooth', 0.18, 0.04);
   }
 

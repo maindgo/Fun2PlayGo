@@ -8,6 +8,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SplashSequence } from './components/SplashSequence';
 import { StoreModal } from './components/StoreModal';
 import { arcadeAudio } from './game/audio';
+import { crazyGames } from './game/crazygames';
 import {
   loadProgress,
   loadSettings,
@@ -22,6 +23,37 @@ export default function App() {
   const [modal, setModal] = useState<MenuModal>('NONE');
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const [platformMuted, setPlatformMuted] = useState<boolean>(() => crazyGames.isPlatformMuted());
+
+  useEffect(() => {
+    const unsubscribe = crazyGames.subscribePlatformMute((muted) => {
+      setPlatformMuted(muted);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Prevent arrow keys & spacebar from scrolling the host CrazyGames iframe page
+  useEffect(() => {
+    const preventScroll = (e: KeyboardEvent) => {
+      if (
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === ' '
+      ) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+          if (screen === 'PLAYING' || e.key.startsWith('Arrow')) {
+            e.preventDefault();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', preventScroll, { passive: false });
+    return () => window.removeEventListener('keydown', preventScroll);
+  }, [screen]);
 
   useEffect(() => {
     arcadeAudio.updateSettings(settings);
@@ -33,6 +65,9 @@ export default function App() {
   }, [progress]);
 
   const handleSplashComplete = useCallback(() => {
+    // Re-sync progress/settings once CrazyGames SDK init has completed
+    setSettings(loadSettings());
+    setProgress(loadProgress());
     setScreen('MENU');
   }, []);
 
@@ -70,11 +105,53 @@ export default function App() {
     setModal('NONE');
   }, []);
 
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const canClaimDaily = progress.lastDailyClaim !== todayKey;
+
+  const handleClaimDaily = useCallback(() => {
+    const key = new Date().toISOString().slice(0, 10);
+    setProgress((prev) => {
+      if (prev.lastDailyClaim === key) return prev;
+      arcadeAudio.playPowerUp();
+      crazyGames.happytime();
+      return {
+        ...prev,
+        coins: prev.coins + 50,
+        lastDailyClaim: key,
+      };
+    });
+  }, []);
+
   const handleCoinsEarned = useCallback((amount: number) => {
+    if (amount <= 0) return;
     setProgress((prev) => ({
       ...prev,
       coins: prev.coins + amount,
     }));
+  }, []);
+
+  const handleBuySkin = useCallback((skinId: string, price: number) => {
+    setProgress((prev) => {
+      if (prev.unlockedSkins.includes(skinId) || prev.coins < price) {
+        return prev;
+      }
+      return {
+        ...prev,
+        coins: prev.coins - price,
+        unlockedSkins: [...prev.unlockedSkins, skinId],
+        equippedSkin: skinId,
+      };
+    });
+  }, []);
+
+  const handleEquipSkin = useCallback((skinId: string) => {
+    setProgress((prev) => {
+      if (!prev.unlockedSkins.includes(skinId)) return prev;
+      return {
+        ...prev,
+        equippedSkin: skinId,
+      };
+    });
   }, []);
 
   const handleLevelComplete = useCallback(
@@ -114,6 +191,7 @@ export default function App() {
   );
 
   const handleToggleMute = useCallback(() => {
+    if (crazyGames.isPlatformMuted()) return;
     setSettings((prev) => {
       const anyOn = prev.sfxEnabled || prev.musicEnabled;
       return {
@@ -131,13 +209,15 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-dvh w-full bg-[#0E1117] text-[#F2F4F8]">
+    <div className="min-h-dvh w-full bg-[#0E1117] text-[#F2F4F8] select-none">
       {screen === 'SPLASH' && <SplashSequence onComplete={handleSplashComplete} />}
 
       {screen === 'MENU' && (
         <>
           <MainMenu
             progress={progress}
+            canClaimDaily={canClaimDaily}
+            onClaimDaily={handleClaimDaily}
             onStartGame={handleStartGame}
             onOpenModal={handleOpenModal}
           />
@@ -160,13 +240,20 @@ export default function App() {
             {modal === 'SETTINGS' && (
               <SettingsModal
                 settings={settings}
+                platformMuted={platformMuted}
                 onChange={setSettings}
                 onResetProgress={handleResetProgress}
                 onClose={handleCloseModal}
               />
             )}
             {modal === 'STORE' && (
-              <StoreModal progress={progress} onClose={handleCloseModal} />
+              <StoreModal
+                progress={progress}
+                onBuySkin={handleBuySkin}
+                onEquipSkin={handleEquipSkin}
+                onRewardCoins={handleCoinsEarned}
+                onClose={handleCloseModal}
+              />
             )}
           </AnimatePresence>
         </>
@@ -178,7 +265,9 @@ export default function App() {
           mode={progress.selectedMode}
           bestScore={progress.highScore}
           coinsTotal={progress.coins}
+          equippedSkin={progress.equippedSkin}
           settings={settings}
+          platformMuted={platformMuted}
           onToggleMute={handleToggleMute}
           onCoinsEarned={handleCoinsEarned}
           onLevelComplete={handleLevelComplete}

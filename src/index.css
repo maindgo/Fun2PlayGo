@@ -23,6 +23,8 @@
     color: #f2f4f8;
     font-family: var(--font-sans);
     overflow-x: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
   }
 }
 

@@ -1,11 +1,16 @@
-import { Check, Coins, Copy, Mail } from 'lucide-react';
+import { Check, Coins, Film, Lock } from 'lucide-react';
 import { useState } from 'react';
-import { ADMIN_EMAIL, PADDLE_SKINS } from '../game/constants';
+import { arcadeAudio } from '../game/audio';
+import { PADDLE_SKINS } from '../game/constants';
+import { crazyGames } from '../game/crazygames';
 import { PaddleSkinPreview, PlayerProgress } from '../game/types';
 import { ModalShell } from './ModalShell';
 
 interface StoreModalProps {
   progress: PlayerProgress;
+  onBuySkin: (skinId: string, price: number) => void;
+  onEquipSkin: (skinId: string) => void;
+  onRewardCoins: (amount: number) => void;
   onClose: () => void;
 }
 
@@ -41,124 +46,140 @@ function PaddleArt({ skin }: { skin: PaddleSkinPreview }) {
   );
 }
 
-export function StoreModal({ progress, onClose }: StoreModalProps) {
-  const [copied, setCopied] = useState(false);
+export function StoreModal({
+  progress,
+  onBuySkin,
+  onEquipSkin,
+  onRewardCoins,
+  onClose,
+}: StoreModalProps) {
+  const [adBusy, setAdBusy] = useState(false);
+  const [adNotice, setAdNotice] = useState<string | null>(null);
 
-  const handleCopyEmail = async () => {
-    try {
-      await navigator.clipboard.writeText(ADMIN_EMAIL);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
+  const handleRewardedCoins = async () => {
+    if (adBusy) return;
+    setAdBusy(true);
+    setAdNotice(null);
+    const rewarded = await crazyGames.requestAd('rewarded');
+    setAdBusy(false);
+    if (rewarded) {
+      arcadeAudio.playCoin();
+      onRewardCoins(75);
+      setAdNotice('+75 Coins added to your balance!');
+    } else {
+      setAdNotice('Ad unavailable right now. Collect coins by breaking bricks!');
     }
   };
-
-  const mailSubject = encodeURIComponent(`Fun2PlayGo Coin Request — ${progress.playerId}`);
-  const mailBody = encodeURIComponent(
-    `Hello Fun2PlayGo Admin,\n\nI would like to request in-game coins.\n\nPlayer Reference ID: ${progress.playerId}\nCurrent Best Score: ${progress.highScore}\nHighest Level Reached: ${progress.maxUnlockedLevel}\nLocal Coins Collected: ${progress.coins}\n\nThank you!`,
-  );
 
   return (
     <ModalShell
       title="Paddle Store"
-      subtitle="Shop is coming soon · Preview upcoming custom paddles below"
+      subtitle="Unlock and equip custom arcade paddles using coins earned in-game"
       onClose={onClose}
       maxWidthClass="max-w-3xl"
     >
-      {/* Coins & Manual Admin Distribution Info */}
-      <div className="mb-6 rounded-[5px] border border-[#F5B731]/30 bg-[#1B202B] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium text-[#9BA5B7]">Your In-Game Coins</p>
-            <div className="mt-1 flex items-center gap-2">
-              <Coins className="h-5 w-5 text-[#F5B731]" aria-hidden="true" />
-              <span className="font-tabular text-2xl font-bold text-[#F5B731]">
-                {progress.coins.toLocaleString()}
-              </span>
-            </div>
-          </div>
-          <div className="text-left sm:text-right">
-            <p className="text-xs text-[#9BA5B7]">Player Reference ID</p>
-            <p className="font-tabular mt-0.5 text-sm font-bold text-[#F2F4F8]">
-              {progress.playerId}
-            </p>
+      {/* Balance + Rewarded Ad Coins Header */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[5px] border border-[#F5B731]/30 bg-[#1B202B] p-4">
+        <div>
+          <p className="text-xs font-medium text-[#9BA5B7]">Your Coin Balance</p>
+          <div className="mt-1 flex items-center gap-2">
+            <Coins className="h-5 w-5 text-[#F5B731]" aria-hidden="true" />
+            <span className="font-tabular text-2xl font-bold text-[#F5B731]">
+              {progress.coins.toLocaleString()}
+            </span>
           </div>
         </div>
 
-        <div className="mt-4 border-t border-white/10 pt-4 text-xs leading-relaxed text-[#C5CEDE] sm:text-[13px]">
-          <p>
-            Shop purchasing and player accounts are <strong className="text-[#F5B731]">coming soon</strong>.
-            Official store coins are distributed manually by the game admin via email requests at{' '}
-            <strong className="text-[#F2F4F8]">{ADMIN_EMAIL}</strong>.
-          </p>
-
-          <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
-            <a
-              href={`mailto:${ADMIN_EMAIL}?subject=${mailSubject}&body=${mailBody}`}
-              className="arcade-btn arcade-btn-primary inline-flex items-center gap-2 rounded-[4px] bg-[#F5B731] px-4 py-2 text-xs font-bold text-[#0E1117] hover:bg-[#FFC647] whitespace-nowrap shrink-0"
-            >
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Email Coin Request</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={handleCopyEmail}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-white/14 bg-[#222938] px-3.5 py-2 text-xs font-semibold text-[#F2F4F8] hover:border-[#F5B731] whitespace-nowrap shrink-0"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#36B37E]" aria-hidden="true" />
-                  <span>Copied Email</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-[#9BA5B7]" aria-hidden="true" />
-                  <span>Copy {ADMIN_EMAIL}</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Upcoming Custom Paddle Previews */}
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-[#F2F4F8]">Upcoming Custom Paddles</h3>
-        <span className="text-xs text-[#9BA5B7]">Shop opens in next update</span>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {PADDLE_SKINS.map((skin) => (
-          <article
-            key={skin.id}
-            className="flex flex-col rounded-[5px] border border-white/10 bg-[#1B212E] p-3.5"
+        <div className="flex flex-col items-start gap-1.5 sm:items-end">
+          <button
+            type="button"
+            disabled={adBusy}
+            onClick={handleRewardedCoins}
+            className="arcade-btn arcade-btn-primary inline-flex cursor-pointer items-center gap-2 rounded-[4px] bg-[#F5B731] px-4 py-2 text-xs font-bold text-[#0E1117] hover:bg-[#FFC647] disabled:cursor-wait disabled:opacity-60 whitespace-nowrap shrink-0"
           >
-            <PaddleArt skin={skin} />
+            <Film className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{adBusy ? 'Loading Ad...' : 'Watch Ad for +75 Coins'}</span>
+          </button>
+          {adNotice && (
+            <p className="text-[11px] font-medium text-[#C5CEDE]">{adNotice}</p>
+          )}
+        </div>
+      </div>
 
-            <div className="mt-3 flex-1">
-              <h4 className="text-sm font-bold text-[#F2F4F8]">{skin.name}</h4>
-              <p className="mt-1 text-xs leading-relaxed text-[#9BA5B7]">{skin.description}</p>
-            </div>
+      {/* Functional Paddle Skins Grid */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        {PADDLE_SKINS.map((skin) => {
+          const isUnlocked = progress.unlockedSkins.includes(skin.id) || skin.price === 0;
+          const isEquipped = progress.equippedSkin === skin.id;
+          const canAfford = progress.coins >= skin.price;
 
-            <div className="mt-3.5 flex items-center justify-between border-t border-white/8 pt-2.5 text-xs">
-              <span className="inline-flex items-center gap-1 font-tabular font-bold text-[#F5B731]">
-                {skin.price === 0 ? (
-                  <span className="text-[#36B37E]">Default</span>
+          return (
+            <article
+              key={skin.id}
+              className={`flex flex-col rounded-[5px] border p-3.5 transition-colors ${
+                isEquipped
+                  ? 'border-[#F5B731] bg-[#212938]'
+                  : 'border-white/10 bg-[#1B212E]'
+              }`}
+            >
+              <PaddleArt skin={skin} />
+
+              <div className="mt-3 flex-1">
+                <h4 className="text-sm font-bold text-[#F2F4F8]">{skin.name}</h4>
+                <p className="mt-1 text-xs leading-relaxed text-[#9BA5B7]">{skin.description}</p>
+              </div>
+
+              <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/8 pt-3">
+                <span className="inline-flex items-center gap-1 font-tabular text-xs font-bold text-[#F5B731]">
+                  {isUnlocked ? (
+                    <span className="text-[#36B37E]">Owned</span>
+                  ) : (
+                    <>
+                      <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                      {skin.price}
+                    </>
+                  )}
+                </span>
+
+                {isEquipped ? (
+                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#F5B731]/50 bg-[#F5B731]/15 px-3 py-1.5 text-xs font-bold text-[#F5B731] whitespace-nowrap shrink-0">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Equipped
+                  </span>
+                ) : isUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      arcadeAudio.playClick();
+                      onEquipSkin(skin.id);
+                    }}
+                    className="cursor-pointer rounded-[4px] border border-white/16 bg-[#262F40] px-3 py-1.5 text-xs font-semibold text-[#F2F4F8] hover:border-[#F5B731] hover:text-[#F5B731] whitespace-nowrap shrink-0"
+                  >
+                    Equip
+                  </button>
                 ) : (
-                  <>
-                    <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                    {skin.price}
-                  </>
+                  <button
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => {
+                      if (!canAfford) return;
+                      arcadeAudio.playPowerUp();
+                      onBuySkin(skin.id, skin.price);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
+                      canAfford
+                        ? 'cursor-pointer bg-[#F5B731] text-[#0E1117] hover:bg-[#FFC647]'
+                        : 'cursor-not-allowed border border-white/10 bg-[#151A24] text-[#68738A]'
+                    }`}
+                  >
+                    {!canAfford && <Lock className="h-3 w-3" aria-hidden="true" />}
+                    <span>Buy</span>
+                  </button>
                 )}
-              </span>
-              <span className="font-medium text-[#7E899E]">
-                {skin.price === 0 ? 'Equipped' : 'Coming Soon'}
-              </span>
-            </div>
-          </article>
-        ))}
+              </div>
+            </article>
+          );
+        })}
       </div>
     </ModalShell>
   );
