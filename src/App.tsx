@@ -1,20 +1,28 @@
 import { AnimatePresence } from 'motion/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CoinClaimData, CoinClaimPopup } from './components/CoinClaimPopup';
 import { GameView } from './components/GameView';
 import { LevelsModal } from './components/LevelsModal';
 import { MainMenu } from './components/MainMenu';
 import { ModesModal } from './components/ModesModal';
+import { PurchaseSuccessPopup, PurchaseUnlockData } from './components/PurchaseSuccessPopup';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashSequence } from './components/SplashSequence';
 import { StoreModal } from './components/StoreModal';
 import { arcadeAudio } from './game/audio';
+import { PADDLE_SKINS } from './game/constants';
 import { crazyGames } from './game/crazygames';
 import {
+  getDeviceUnlimitedBalance,
+  isDeviceUnlimitedCoins,
   loadProgress,
   loadSettings,
   resetProgress,
   saveProgress,
   saveSettings,
+  setDeviceUnlimitedBalance,
+  setDeviceUnlimitedCoins,
+  UNLIMITED_BASE_COINS,
 } from './game/storage';
 import { AppScreen, GameModeId, GameSettings, MenuModal, PlayerProgress } from './game/types';
 
@@ -24,6 +32,20 @@ export default function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
   const [platformMuted, setPlatformMuted] = useState<boolean>(() => crazyGames.isPlatformMuted());
+  const [unlimitedCoins, setUnlimitedCoins] = useState<boolean>(() => isDeviceUnlimitedCoins());
+  const [deviceBalance, setDeviceBalance] = useState<number>(() =>
+    getDeviceUnlimitedBalance(progress.coins),
+  );
+  const [coinClaim, setCoinClaim] = useState<CoinClaimData | null>(null);
+  const [purchaseUnlock, setPurchaseUnlock] = useState<PurchaseUnlockData | null>(null);
+  const claimIdRef = useRef(1);
+  const unlockIdRef = useRef(1);
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const unlimitedRef = useRef(unlimitedCoins);
+  unlimitedRef.current = unlimitedCoins;
+  const deviceBalanceRef = useRef(deviceBalance);
+  deviceBalanceRef.current = deviceBalance;
 
   useEffect(() => {
     const unsubscribe = crazyGames.subscribePlatformMute((muted) => {
@@ -66,8 +88,14 @@ export default function App() {
 
   const handleSplashComplete = useCallback(() => {
     // Re-sync progress/settings once CrazyGames SDK init has completed
+    const loadedProgress = loadProgress();
+    const isUnlimited = isDeviceUnlimitedCoins();
     setSettings(loadSettings());
-    setProgress(loadProgress());
+    setProgress(loadedProgress);
+    setUnlimitedCoins(isUnlimited);
+    if (isUnlimited) {
+      setDeviceBalance(getDeviceUnlimitedBalance(loadedProgress.coins));
+    }
     setScreen('MENU');
   }, []);
 
@@ -110,15 +138,32 @@ export default function App() {
 
   const handleClaimDaily = useCallback(() => {
     const key = new Date().toISOString().slice(0, 10);
-    setProgress((prev) => {
-      if (prev.lastDailyClaim === key) return prev;
-      arcadeAudio.playPowerUp();
-      crazyGames.happytime();
-      return {
-        ...prev,
-        coins: prev.coins + 50,
-        lastDailyClaim: key,
-      };
+    const current = progressRef.current;
+    if (current.lastDailyClaim === key) return;
+    const isUnlimited = unlimitedRef.current;
+    const nextCoins = isUnlimited ? deviceBalanceRef.current + 50 : current.coins + 50;
+    arcadeAudio.playCoinDrop();
+    crazyGames.happytime();
+    setProgress((prev) =>
+      prev.lastDailyClaim === key
+        ? prev
+        : {
+            ...prev,
+            coins: prev.coins + 50,
+            lastDailyClaim: key,
+          },
+    );
+    if (isUnlimited) {
+      setDeviceUnlimitedBalance(nextCoins);
+      setDeviceBalance(nextCoins);
+    }
+    setCoinClaim({
+      id: claimIdRef.current++,
+      amount: 50,
+      title: 'Daily Bonus Claimed!',
+      subtitle: 'Come back tomorrow for another free coin drop.',
+      totalCoins: nextCoins,
+      unlimitedCoins: isUnlimited,
     });
   }, []);
 
@@ -128,20 +173,98 @@ export default function App() {
       ...prev,
       coins: prev.coins + amount,
     }));
+    if (unlimitedRef.current) {
+      const nextBal = deviceBalanceRef.current + amount;
+      setDeviceUnlimitedBalance(nextBal);
+      setDeviceBalance(nextBal);
+    }
+  }, []);
+
+  const handleRewardCoinsClaimed = useCallback((amount: number) => {
+    if (amount <= 0) return;
+    const isUnlimited = unlimitedRef.current;
+    const nextCoins = isUnlimited
+      ? deviceBalanceRef.current + amount
+      : progressRef.current.coins + amount;
+    arcadeAudio.playCoinDrop();
+    crazyGames.happytime();
+    setProgress((prev) => ({
+      ...prev,
+      coins: prev.coins + amount,
+    }));
+    if (isUnlimited) {
+      setDeviceUnlimitedBalance(nextCoins);
+      setDeviceBalance(nextCoins);
+    }
+    setCoinClaim({
+      id: claimIdRef.current++,
+      amount,
+      title: 'Coins Claimed!',
+      subtitle: 'Spend them on custom arcade paddles in the Store.',
+      totalCoins: nextCoins,
+      unlimitedCoins: isUnlimited,
+    });
+  }, []);
+
+  const handleToggleDeviceUnlimited = useCallback(() => {
+    const next = !unlimitedRef.current;
+    setDeviceUnlimitedCoins(next);
+    setUnlimitedCoins(next);
+    if (next) {
+      const nextBal = getDeviceUnlimitedBalance(progressRef.current.coins);
+      setDeviceUnlimitedBalance(nextBal);
+      setDeviceBalance(nextBal);
+      arcadeAudio.playCoinDrop();
+      setCoinClaim({
+        id: claimIdRef.current++,
+        amount: UNLIMITED_BASE_COINS,
+        title: 'Device Unlimited Coins On',
+        subtitle: 'Active strictly on this browser — not synced to cloud.',
+        totalCoins: nextBal,
+        unlimitedCoins: true,
+      });
+    } else {
+      arcadeAudio.playClick();
+    }
+  }, []);
+
+  const handleDisableDeviceUnlimited = useCallback(() => {
+    arcadeAudio.playClick();
+    setDeviceUnlimitedCoins(false);
+    setUnlimitedCoins(false);
   }, []);
 
   const handleBuySkin = useCallback((skinId: string, price: number) => {
+    const current = progressRef.current;
+    const isUnlimited = unlimitedRef.current;
+    if (current.unlockedSkins.includes(skinId) || (!isUnlimited && current.coins < price)) {
+      return;
+    }
+    const remainingCoins = isUnlimited ? deviceBalanceRef.current : current.coins - price;
+    const purchasedSkin = PADDLE_SKINS.find((s) => s.id === skinId);
+
     setProgress((prev) => {
-      if (prev.unlockedSkins.includes(skinId) || prev.coins < price) {
+      if (prev.unlockedSkins.includes(skinId) || (!isUnlimited && prev.coins < price)) {
         return prev;
       }
       return {
         ...prev,
-        coins: prev.coins - price,
+        coins: isUnlimited ? prev.coins : prev.coins - price,
         unlockedSkins: [...prev.unlockedSkins, skinId],
         equippedSkin: skinId,
       };
     });
+
+    if (purchasedSkin) {
+      arcadeAudio.playUnlockFanfare();
+      crazyGames.happytime();
+      setPurchaseUnlock({
+        id: unlockIdRef.current++,
+        skin: purchasedSkin,
+        remainingCoins,
+        unlimitedCoins: isUnlimited,
+      });
+    }
   }, []);
 
   const handleEquipSkin = useCallback((skinId: string) => {
@@ -208,6 +331,8 @@ export default function App() {
     setProgress(fresh);
   }, []);
 
+  const displayedCoins = unlimitedCoins ? deviceBalance : progress.coins;
+
   return (
     <div className="min-h-dvh w-full bg-[#0E1117] text-[#F2F4F8] select-none">
       {screen === 'SPLASH' && <SplashSequence onComplete={handleSplashComplete} />}
@@ -216,7 +341,10 @@ export default function App() {
         <>
           <MainMenu
             progress={progress}
+            displayCoins={displayedCoins}
             canClaimDaily={canClaimDaily}
+            unlimitedCoins={unlimitedCoins}
+            onToggleDeviceUnlimited={handleToggleDeviceUnlimited}
             onClaimDaily={handleClaimDaily}
             onStartGame={handleStartGame}
             onOpenModal={handleOpenModal}
@@ -241,6 +369,8 @@ export default function App() {
               <SettingsModal
                 settings={settings}
                 platformMuted={platformMuted}
+                unlimitedCoins={unlimitedCoins}
+                onDisableUnlimited={handleDisableDeviceUnlimited}
                 onChange={setSettings}
                 onResetProgress={handleResetProgress}
                 onClose={handleCloseModal}
@@ -249,9 +379,11 @@ export default function App() {
             {modal === 'STORE' && (
               <StoreModal
                 progress={progress}
+                displayCoins={displayedCoins}
+                unlimitedCoins={unlimitedCoins}
                 onBuySkin={handleBuySkin}
                 onEquipSkin={handleEquipSkin}
-                onRewardCoins={handleCoinsEarned}
+                onRewardCoins={handleRewardCoinsClaimed}
                 onClose={handleCloseModal}
               />
             )}
@@ -264,7 +396,8 @@ export default function App() {
           initialLevel={progress.selectedLevel}
           mode={progress.selectedMode}
           bestScore={progress.highScore}
-          coinsTotal={progress.coins}
+          coinsTotal={displayedCoins}
+          unlimitedCoins={unlimitedCoins}
           equippedSkin={progress.equippedSkin}
           settings={settings}
           platformMuted={platformMuted}
@@ -278,6 +411,29 @@ export default function App() {
           }}
         />
       )}
+
+      <AnimatePresence>
+        {coinClaim && (
+          <CoinClaimPopup
+            key={`coin-${coinClaim.id}`}
+            claim={coinClaim}
+            onClose={() => {
+              arcadeAudio.playClick();
+              setCoinClaim(null);
+            }}
+          />
+        )}
+        {purchaseUnlock && (
+          <PurchaseSuccessPopup
+            key={`unlock-${purchaseUnlock.id}`}
+            unlock={purchaseUnlock}
+            onClose={() => {
+              arcadeAudio.playClick();
+              setPurchaseUnlock(null);
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

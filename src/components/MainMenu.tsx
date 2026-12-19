@@ -1,7 +1,8 @@
-import { Gift, Layers, Play, Settings, ShoppingBag, Sliders } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useState } from 'react';
+import { Download, Gift, Layers, Play, Settings, ShoppingBag, Sliders } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import arcadeBgImg from '../assets/images/fun2playgo_arcade_bg_1797167280470.jpg';
+import { arcadeAudio } from '../game/audio';
 import { GAME_MODES, PADDLE_SKINS } from '../game/constants';
 import { MenuModal, PlayerProgress } from '../game/types';
 import { AttractCanvas } from './AttractCanvas';
@@ -9,7 +10,10 @@ import { BetaBanner } from './BetaBanner';
 
 interface MainMenuProps {
   progress: PlayerProgress;
+  displayCoins?: number;
   canClaimDaily: boolean;
+  unlimitedCoins?: boolean;
+  onToggleDeviceUnlimited?: () => void;
   onClaimDaily: () => void;
   onStartGame: () => void;
   onOpenModal: (modal: MenuModal) => void;
@@ -17,14 +21,52 @@ interface MainMenuProps {
 
 export function MainMenu({
   progress,
+  displayCoins,
   canClaimDaily,
+  unlimitedCoins = false,
+  onToggleDeviceUnlimited,
   onClaimDaily,
   onStartGame,
   onOpenModal,
 }: MainMenuProps) {
   const [bgFailed, setBgFailed] = useState(false);
+  const [downloadNotice, setDownloadNotice] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const tapTimesRef = useRef<number[]>([]);
   const currentMode = GAME_MODES[progress.selectedMode];
   const currentSkin = PADDLE_SKINS.find((s) => s.id === progress.equippedSkin) ?? PADDLE_SKINS[0];
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleDownloadClick = () => {
+    arcadeAudio.playClick();
+    setDownloadNotice(true);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setDownloadNotice(false);
+    }, 3200);
+  };
+
+  const handleFooterSecretTap = () => {
+    if (!onToggleDeviceUnlimited) return;
+    const now = Date.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 3000);
+    recent.push(now);
+    if (recent.length >= 5) {
+      tapTimesRef.current = [];
+      onToggleDeviceUnlimited();
+    } else {
+      tapTimesRef.current = recent;
+    }
+  };
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[#0E1117]">
@@ -83,7 +125,11 @@ export function MainMenu({
             </span>
             <span aria-hidden="true" className="text-[#566277]">·</span>
             <span>
-              Coins <strong className="font-tabular text-[#F5B731]">{progress.coins.toLocaleString()}</strong>
+              Coins{' '}
+              <strong className="font-tabular text-[#F5B731]">
+                {(displayCoins ?? progress.coins).toLocaleString()}
+                {unlimitedCoins ? ' (∞)' : ''}
+              </strong>
             </span>
             <span aria-hidden="true" className="text-[#566277]">·</span>
             <span>Level {progress.selectedLevel}</span>
@@ -152,6 +198,60 @@ export function MainMenu({
                 <span>Claim Daily Bonus (+50 Coins)</span>
               </button>
             )}
+
+            {/* Animated Download Now (Soon) Button */}
+            <motion.button
+              type="button"
+              onClick={handleDownloadClick}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              animate={{
+                boxShadow: [
+                  '0 0 0px rgba(59, 130, 196, 0.25)',
+                  '0 0 22px rgba(59, 130, 196, 0.55)',
+                  '0 0 0px rgba(59, 130, 196, 0.25)',
+                ],
+              }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+              className="relative mt-1 flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-[4px] border border-[#5BC0EB]/65 bg-gradient-to-r from-[#17304A] via-[#1F4266] to-[#17304A] px-5 py-3 text-xs font-bold tracking-wider text-[#F2F4F8] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5BC0EB]"
+            >
+              {/* Sweeping metallic shine beam */}
+              <motion.span
+                initial={{ x: '-140%' }}
+                animate={{ x: '260%' }}
+                transition={{
+                  duration: 1.35,
+                  repeat: Infinity,
+                  repeatDelay: 1.6,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-none absolute inset-y-0 left-0 w-20 skew-x-[-24deg] bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                aria-hidden="true"
+              />
+
+              <motion.span
+                animate={{ y: [0, 2.5, 0] }}
+                transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+                className="relative z-10 inline-flex items-center"
+                aria-hidden="true"
+              >
+                <Download className="h-4 w-4 text-[#7EE8FA]" />
+              </motion.span>
+              <span className="font-pixel relative z-10">Download Now (Soon)</span>
+            </motion.button>
+
+            <AnimatePresence>
+              {downloadNotice && (
+                <motion.p
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  className="text-center text-xs font-medium text-[#7EE8FA]"
+                >
+                  App download is launching soon!
+                </motion.p>
+              )}
+            </AnimatePresence>
           </nav>
 
           {/* Active Mode & Equipped Paddle Summary */}
@@ -165,7 +265,9 @@ export function MainMenu({
 
       {/* Clean Arcade Footer — Zero external links or coming-soon notices */}
       <footer className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-[#0E1117]/80 px-6 py-3 text-xs text-[#7E899E]">
-        <span>Fun2PlayGo · Made by TNT</span>
+        <span onClick={handleFooterSecretTap} className="-my-1 cursor-default py-1 select-none">
+          Fun2PlayGo · Made by TNT
+        </span>
         <span>Mouse, Touch, or Arrow Keys to Play</span>
       </footer>
     </div>

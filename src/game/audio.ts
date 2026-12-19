@@ -240,6 +240,31 @@ class ArcadeAudio {
     this.tone(1318.51, 1318.51, 0.12, 'square', 0.15, 0.05);
   }
 
+  public playCoinDrop(): void {
+    this.unlock();
+    // Initial metallic tray bounce clinks
+    this.tone(1760, 1480, 0.045, 'triangle', 0.18, 0);
+    this.tone(2093, 1661, 0.05, 'triangle', 0.15, 0.055);
+    this.tone(2349, 1975, 0.055, 'sine', 0.16, 0.11);
+    // Warm rising arcade claim shimmer
+    this.tone(987.77, 987.77, 0.06, 'square', 0.13, 0.14);
+    this.tone(1318.51, 1318.51, 0.075, 'square', 0.14, 0.2);
+    this.tone(1567.98, 1760, 0.18, 'triangle', 0.17, 0.26);
+  }
+
+  public playUnlockFanfare(): void {
+    this.unlock();
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((freq, idx) => {
+      const delay = idx * 0.075;
+      const isLast = idx === notes.length - 1;
+      this.tone(freq, isLast ? freq * 1.02 : freq, isLast ? 0.34 : 0.1, 'square', isLast ? 0.16 : 0.13, delay);
+      this.tone(freq * 0.5, freq * 0.5, isLast ? 0.34 : 0.09, 'triangle', 0.12, delay);
+    });
+    // High sparkle chime on reveal peak
+    this.tone(2093, 2349, 0.22, 'sine', 0.14, 0.34);
+  }
+
   public playLaser(): void {
     this.tone(980, 220, 0.09, 'sawtooth', 0.13);
   }

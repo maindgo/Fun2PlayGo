@@ -8,6 +8,8 @@ import { ModalShell } from './ModalShell';
 
 interface StoreModalProps {
   progress: PlayerProgress;
+  displayCoins?: number;
+  unlimitedCoins?: boolean;
   onBuySkin: (skinId: string, price: number) => void;
   onEquipSkin: (skinId: string) => void;
   onRewardCoins: (amount: number) => void;
@@ -48,6 +50,8 @@ function PaddleArt({ skin }: { skin: PaddleSkinPreview }) {
 
 export function StoreModal({
   progress,
+  displayCoins,
+  unlimitedCoins = false,
   onBuySkin,
   onEquipSkin,
   onRewardCoins,
@@ -63,7 +67,6 @@ export function StoreModal({
     const rewarded = await crazyGames.requestAd('rewarded');
     setAdBusy(false);
     if (rewarded) {
-      arcadeAudio.playCoin();
       onRewardCoins(75);
       setAdNotice('+75 Coins added to your balance!');
     } else {
@@ -85,7 +88,8 @@ export function StoreModal({
           <div className="mt-1 flex items-center gap-2">
             <Coins className="h-5 w-5 text-[#F5B731]" aria-hidden="true" />
             <span className="font-tabular text-2xl font-bold text-[#F5B731]">
-              {progress.coins.toLocaleString()}
+              {(displayCoins ?? progress.coins).toLocaleString()}
+              {unlimitedCoins ? ' (∞)' : ''}
             </span>
           </div>
         </div>
@@ -111,7 +115,7 @@ export function StoreModal({
         {PADDLE_SKINS.map((skin) => {
           const isUnlocked = progress.unlockedSkins.includes(skin.id) || skin.price === 0;
           const isEquipped = progress.equippedSkin === skin.id;
-          const canAfford = progress.coins >= skin.price;
+          const canAfford = unlimitedCoins || progress.coins >= skin.price;
 
           return (
             <article
@@ -163,7 +167,6 @@ export function StoreModal({
                     disabled={!canAfford}
                     onClick={() => {
                       if (!canAfford) return;
-                      arcadeAudio.playPowerUp();
                       onBuySkin(skin.id, skin.price);
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${

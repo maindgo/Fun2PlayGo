@@ -51,7 +51,13 @@ export type PowerUpType =
   | 'LIFE'
   | 'CATCH'
   | 'SHIELD'
-  | 'COINS';
+  | 'COINS'
+  | 'MAGNET'
+  | 'BOMB'
+  | 'GIANT'
+  | 'PIERCE'
+  | 'FREEZE'
+  | 'NUKE';
 
 export interface PowerUpMeta {
   type: PowerUpType;

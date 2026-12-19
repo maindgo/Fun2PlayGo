@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Film,
   Heart,
@@ -23,6 +25,7 @@ interface GameViewProps {
   mode: GameModeId;
   bestScore: number;
   coinsTotal: number;
+  unlimitedCoins?: boolean;
   equippedSkin: string;
   settings: GameSettings;
   platformMuted: boolean;
@@ -71,6 +74,7 @@ export function GameView({
   mode,
   bestScore,
   coinsTotal,
+  unlimitedCoins = false,
   equippedSkin,
   settings,
   platformMuted,
@@ -82,6 +86,12 @@ export function GameView({
 }: GameViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<BrickBreakerEngine | null>(null);
+  const touchPadRef = useRef<HTMLDivElement | null>(null);
+  const touchThumbRef = useRef<HTMLDivElement | null>(null);
+  const activeTouchIdRef = useRef<number | null>(null);
+  const touchDownXRef = useRef<number>(0);
+  const touchMovedRef = useRef<boolean>(false);
+  const [touchActive, setTouchActive] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>({
     ...INITIAL_HUD,
     level: initialLevel,
@@ -164,6 +174,9 @@ export function GameView({
     engineRef.current?.syncTotalCoins(coinsTotal);
   }, [coinsTotal]);
 
+  const canControlPad = hud.phase === 'READY' || hud.phase === 'ACTIVE';
+  const laserPower = hud.activePowerUps.find((p) => p.type === 'LASER');
+
   const handleNextLevel = async () => {
     if (adPending) return;
     setAdFeedback(null);
@@ -206,6 +219,62 @@ export function GameView({
       engineRef.current?.reviveFromAd();
     } else {
       setAdFeedback('Ad unavailable right now. Use Play Again to start fresh.');
+    }
+  };
+
+  const updateTouchThumbVisual = (clientX: number, rect: DOMRect) => {
+    const thumb = touchThumbRef.current;
+    if (!thumb || rect.width <= 0) return;
+    const ratio = Math.max(0.08, Math.min(0.92, (clientX - rect.left) / rect.width));
+    thumb.style.left = `${ratio * 100}%`;
+  };
+
+  const handleTouchPadDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canControlPad) return;
+    e.preventDefault();
+    const pad = touchPadRef.current;
+    if (!pad) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Some browsers throw if capture isn't supported for synthetic events
+    }
+    activeTouchIdRef.current = e.pointerId;
+    touchDownXRef.current = e.clientX;
+    touchMovedRef.current = false;
+    setTouchActive(true);
+    const rect = pad.getBoundingClientRect();
+    updateTouchThumbVisual(e.clientX, rect);
+    engineRef.current?.setExternalPointerX(e.clientX, rect.left, rect.width, true);
+  };
+
+  const handleTouchPadMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTouchIdRef.current !== e.pointerId || !canControlPad) return;
+    const pad = touchPadRef.current;
+    if (!pad) return;
+    e.preventDefault();
+    if (Math.abs(e.clientX - touchDownXRef.current) > 10) {
+      touchMovedRef.current = true;
+    }
+    const rect = pad.getBoundingClientRect();
+    updateTouchThumbVisual(e.clientX, rect);
+    engineRef.current?.setExternalPointerX(e.clientX, rect.left, rect.width, false);
+  };
+
+  const handleTouchPadUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTouchIdRef.current !== e.pointerId) return;
+    activeTouchIdRef.current = null;
+    setTouchActive(false);
+    engineRef.current?.clearExternalPointer();
+    if (!touchMovedRef.current && canControlPad) {
+      engineRef.current?.launchOrFire();
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
     }
   };
 
@@ -271,6 +340,7 @@ export function GameView({
             <span className="inline-flex items-center gap-1 font-tabular font-bold text-[#F5B731]">
               <Coins className="h-3.5 w-3.5" aria-hidden="true" />
               {hud.coinsTotal.toLocaleString()}
+              {unlimitedCoins ? ' (∞)' : ''}
             </span>
           </div>
         </div>
@@ -315,7 +385,7 @@ export function GameView({
             ref={canvasRef}
             width={ARENA_WIDTH}
             height={ARENA_HEIGHT}
-            className="block aspect-[3/2] max-h-[75dvh] w-full touch-none select-none cursor-crosshair"
+            className="block aspect-[3/2] max-h-[68dvh] sm:max-h-[71dvh] w-full touch-none select-none cursor-crosshair"
             aria-label="Fun2PlayGo Brick Breaker Arena"
           />
 
@@ -483,39 +553,98 @@ export function GameView({
         </div>
       </main>
 
-      {/* Bottom Active Power-Up Strip & Quiet Controls Line */}
-      <footer className="flex min-h-[30px] w-full max-w-[960px] flex-wrap items-center justify-between gap-2 pt-1.5 text-xs text-[#8D99AE]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {hud.activePowerUps.length === 0 && !hud.shieldActive ? (
-            <span>Bricks left: <strong className="font-tabular text-[#C5CEDE]">{hud.bricksRemaining}/{hud.bricksTotal}</strong></span>
-          ) : (
-            <>
-              {hud.shieldActive && (
-                <span className="font-semibold text-[#4CC9B0]">Shield Active</span>
-              )}
-              {hud.activePowerUps.map((pu) => (
-                <div key={pu.type} className="flex items-center gap-2">
-                  <span className="font-semibold" style={{ color: pu.color }}>
-                    {pu.label}
-                  </span>
-                  <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#232B3B]">
-                    <div
-                      className="h-full"
-                      style={{
-                        width: `${Math.min(100, (pu.remaining / pu.total) * 100)}%`,
-                        backgroundColor: pu.color,
-                      }}
-                    />
+      {/* Bottom Active Power-Up Strip & Below-Screen Touch Control Deck */}
+      <footer className="flex w-full max-w-[960px] flex-col gap-2 pt-1">
+        <div className="flex min-h-[22px] flex-wrap items-center justify-between gap-2 text-xs text-[#8D99AE]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {hud.activePowerUps.length === 0 && !hud.shieldActive ? (
+              <span>
+                Bricks left:{' '}
+                <strong className="font-tabular text-[#C5CEDE]">
+                  {hud.bricksRemaining}/{hud.bricksTotal}
+                </strong>
+              </span>
+            ) : (
+              <>
+                {hud.shieldActive && (
+                  <span className="font-semibold text-[#4CC9B0]">Shield Active</span>
+                )}
+                {hud.activePowerUps.map((pu) => (
+                  <div key={pu.type} className="flex items-center gap-1.5">
+                    <span className="font-semibold" style={{ color: pu.color }}>
+                      {pu.label}
+                    </span>
+                    <div className="h-1.5 w-12 overflow-hidden rounded-full bg-[#232B3B]">
+                      <div
+                        className="h-full"
+                        style={{
+                          width: `${Math.min(100, (pu.remaining / pu.total) * 100)}%`,
+                          backgroundColor: pu.color,
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
-            </>
-          )}
+                ))}
+              </>
+            )}
+          </div>
+
+          <span className="hidden sm:inline">
+            Mouse / Touch / Arrows to move · Space to launch · P to pause
+          </span>
         </div>
 
-        <span className="hidden sm:inline">
-          Mouse / Touch / Arrows to move · Space to launch or fire laser · P to pause
-        </span>
+        {/* Dedicated full-width touch steering track below the game screen */}
+        <div
+          ref={touchPadRef}
+          onPointerDown={handleTouchPadDown}
+          onPointerMove={handleTouchPadMove}
+          onPointerUp={handleTouchPadUp}
+          onPointerCancel={handleTouchPadUp}
+          role="application"
+          aria-label="Touch steering pad — slide left or right to move paddle, tap to launch"
+          className={`relative flex h-14 w-full touch-none select-none items-center justify-between overflow-hidden rounded-[6px] border px-4 transition-colors sm:h-12 ${
+            touchActive
+              ? 'border-[#F5B731]/75 bg-[#1B2230]'
+              : 'border-white/14 bg-[#141923] hover:border-white/25'
+          } ${canControlPad ? 'cursor-ew-resize' : 'opacity-60'}`}
+        >
+          {/* Recessed center groove */}
+          <div className="pointer-events-none absolute inset-x-10 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[#0A0D14] shadow-[inset_0_1px_2px_rgba(0,0,0,0.9)]" />
+
+          {/* Moving thumb indicator */}
+          <div
+            ref={touchThumbRef}
+            style={{ left: '50%' }}
+            className={`pointer-events-none absolute top-1/2 h-7 w-16 -translate-x-1/2 -translate-y-1/2 rounded-[4px] border transition-colors ${
+              touchActive
+                ? 'border-[#FFF0B3] bg-[#F5B731] shadow-[0_0_18px_rgba(245,183,49,0.5)]'
+                : 'border-[#F5B731]/45 bg-[#232C3E]'
+            }`}
+          />
+
+          <ChevronLeft
+            className={`pointer-events-none relative z-10 h-5 w-5 ${
+              touchActive ? 'text-[#F5B731]' : 'text-[#6B768C]'
+            }`}
+            aria-hidden="true"
+          />
+
+          <span className="pointer-events-none relative z-10 rounded-[3px] bg-[#0E1117]/80 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#C5CEDE] uppercase">
+            {hud.phase === 'READY'
+              ? 'Slide to Move · Tap to Launch'
+              : laserPower
+                ? 'Auto-Laser Active · Slide to Move'
+                : 'Slide Here to Move Paddle'}
+          </span>
+
+          <ChevronRight
+            className={`pointer-events-none relative z-10 h-5 w-5 ${
+              touchActive ? 'text-[#F5B731]' : 'text-[#6B768C]'
+            }`}
+            aria-hidden="true"
+          />
+        </div>
       </footer>
     </div>
   );

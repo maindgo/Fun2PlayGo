@@ -4,7 +4,76 @@ import { GameSettings, PlayerProgress } from './types';
 
 const SETTINGS_KEY = 'f2pg_settings_v1';
 const PROGRESS_KEY = 'f2pg_progress_v1';
+const DEVICE_UNLIMITED_KEY = 'f2pg_device_unlimited_coins_v1';
+const DEVICE_UNLIMITED_BALANCE_KEY = 'f2pg_device_unlimited_balance_v1';
+export const UNLIMITED_BASE_COINS = 999999;
 const VALID_SKIN_IDS = new Set(PADDLE_SKINS.map((s) => s.id));
+
+export function isDeviceUnlimitedCoins(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get('unlimitedCoins');
+    if (param === '1' || param === 'true') {
+      window.localStorage.setItem(DEVICE_UNLIMITED_KEY, '1');
+      if (!window.localStorage.getItem(DEVICE_UNLIMITED_BALANCE_KEY)) {
+        window.localStorage.setItem(DEVICE_UNLIMITED_BALANCE_KEY, String(UNLIMITED_BASE_COINS));
+      }
+      return true;
+    }
+    if (param === '0' || param === 'false') {
+      window.localStorage.removeItem(DEVICE_UNLIMITED_KEY);
+      window.localStorage.removeItem(DEVICE_UNLIMITED_BALANCE_KEY);
+      return false;
+    }
+    return window.localStorage.getItem(DEVICE_UNLIMITED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function getDeviceUnlimitedBalance(fallbackCoins = 0): number {
+  if (typeof window === 'undefined') return Math.max(UNLIMITED_BASE_COINS, fallbackCoins);
+  try {
+    const raw = window.localStorage.getItem(DEVICE_UNLIMITED_BALANCE_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed >= UNLIMITED_BASE_COINS) {
+      return Math.floor(parsed);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return Math.max(UNLIMITED_BASE_COINS, fallbackCoins);
+}
+
+export function setDeviceUnlimitedBalance(value: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      DEVICE_UNLIMITED_BALANCE_KEY,
+      String(Math.max(UNLIMITED_BASE_COINS, Math.floor(value))),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function setDeviceUnlimitedCoins(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (enabled) {
+      window.localStorage.setItem(DEVICE_UNLIMITED_KEY, '1');
+      if (!window.localStorage.getItem(DEVICE_UNLIMITED_BALANCE_KEY)) {
+        window.localStorage.setItem(DEVICE_UNLIMITED_BALANCE_KEY, String(UNLIMITED_BASE_COINS));
+      }
+    } else {
+      window.localStorage.removeItem(DEVICE_UNLIMITED_KEY);
+      window.localStorage.removeItem(DEVICE_UNLIMITED_BALANCE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const DEFAULT_SETTINGS: GameSettings = {
   sfxEnabled: true,

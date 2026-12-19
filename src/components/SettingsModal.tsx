@@ -7,6 +7,8 @@ import { ModalShell } from './ModalShell';
 interface SettingsModalProps {
   settings: GameSettings;
   platformMuted: boolean;
+  unlimitedCoins?: boolean;
+  onDisableUnlimited?: () => void;
   onChange: (next: GameSettings) => void;
   onResetProgress: () => void;
   onClose: () => void;
@@ -15,6 +17,8 @@ interface SettingsModalProps {
 export function SettingsModal({
   settings,
   platformMuted,
+  unlimitedCoins = false,
+  onDisableUnlimited,
   onChange,
   onResetProgress,
   onClose,
@@ -185,6 +189,23 @@ export function SettingsModal({
             <div>TNT Brick: <span className="text-[#F2F4F8]">Explodes 3×3 block zone</span></div>
           </div>
         </section>
+
+        {/* Active Device-Only Unlimited Coins Indicator (hidden unless enabled on this device) */}
+        {unlimitedCoins && onDisableUnlimited && (
+          <section className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
+            <div>
+              <h3 className="text-sm font-semibold text-[#F5B731]">Device Unlimited Coins</h3>
+              <p className="text-xs text-[#8D99AE]">Active only on this browser — not synced to cloud</p>
+            </div>
+            <button
+              type="button"
+              onClick={onDisableUnlimited}
+              className="cursor-pointer rounded-[4px] border border-[#F5B731]/50 bg-[#F5B731]/15 px-3.5 py-2 text-xs font-bold text-[#F5B731] hover:bg-[#F5B731]/25 whitespace-nowrap shrink-0"
+            >
+              Turn Off
+            </button>
+          </section>
+        )}
 
         {/* Reset Local Progress */}
         <section className="flex flex-wrap items-center justify-between gap-3">

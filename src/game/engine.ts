@@ -128,6 +128,22 @@ export class BrickBreakerEngine {
   private shockwaves: Shockwave[] = [];
   private floatingTexts: FloatingText[] = [];
   private stars: AmbientStar[] = [];
+  private lightningArcs: Array<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private rowBeams: Array<{
+    y: number;
+    h: number;
+    color: string;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private brickMoveTime = 0;
 
   private nextEntityId = 1;
 
@@ -324,6 +340,9 @@ export class BrickBreakerEngine {
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.lightningArcs = [];
+    this.rowBeams = [];
+    this.brickMoveTime = 0;
     this.paddleWidth = this.basePaddleWidth;
     this.paddleX = ARENA_WIDTH / 2;
     this.pointerTargetX = null;
@@ -355,7 +374,10 @@ export class BrickBreakerEngine {
     if ((this.timers.SLOW ?? 0) > 0) {
       speed *= 0.7;
     }
-    return clamp(speed, 240, 740);
+    if ((this.timers.FREEZE ?? 0) > 0) {
+      speed *= 0.76;
+    }
+    return clamp(speed, 220, 740);
   }
 
   private startLoop(): void {
@@ -431,6 +453,41 @@ export class BrickBreakerEngine {
   private handlePointerLeave = (): void => {
     this.lastPointerRawX = null;
   };
+
+  public setExternalPointerX(
+    clientX: number,
+    rectLeft: number,
+    rectWidth: number,
+    isDown = false,
+  ): void {
+    if (this.phase === 'PAUSED' || this.phase === 'LEVEL_CLEAR' || this.phase === 'GAME_OVER') {
+      return;
+    }
+    if (rectWidth <= 0) return;
+    const rawX = ((clientX - rectLeft) / rectWidth) * ARENA_WIDTH;
+    const minX = this.paddleWidth / 2 + 6;
+    const maxX = ARENA_WIDTH - this.paddleWidth / 2 - 6;
+
+    if (isDown || this.lastPointerRawX === null) {
+      arcadeAudio.unlock();
+      this.lastPointerRawX = rawX;
+      this.pointerTargetX = clamp(rawX, minX, maxX);
+      return;
+    }
+
+    const delta = (rawX - this.lastPointerRawX) * this.settings.sensitivity;
+    this.lastPointerRawX = rawX;
+    if (this.settings.sensitivity === 1.0) {
+      this.pointerTargetX = clamp(rawX, minX, maxX);
+    } else {
+      const base = this.pointerTargetX ?? this.paddleX;
+      this.pointerTargetX = clamp(base + delta, minX, maxX);
+    }
+  }
+
+  public clearExternalPointer(): void {
+    this.lastPointerRawX = null;
+  }
 
   private handlePointerDown = (e: PointerEvent): void => {
     arcadeAudio.unlock();
@@ -542,12 +599,16 @@ export class BrickBreakerEngine {
       return;
     }
 
-    // Update moving bricks
+    // Update moving bricks (paused while Row Freeze is active)
+    const isFrozen = (this.timers.FREEZE ?? 0) > 0;
+    if (!isFrozen) {
+      this.brickMoveTime += dt;
+    }
     for (const brick of this.bricks) {
       if (brick.hitFlash > 0) brick.hitFlash = Math.max(0, brick.hitFlash - dt * 6);
-      if (brick.moveAmp > 0) {
+      if (!isFrozen && brick.moveAmp > 0) {
         brick.x =
-          brick.baseX + Math.sin(this.elapsedTime * brick.moveSpeed + brick.movePhase) * brick.moveAmp;
+          brick.baseX + Math.sin(this.brickMoveTime * brick.moveSpeed + brick.movePhase) * brick.moveAmp;
         brick.x = clamp(brick.x, 12, ARENA_WIDTH - brick.w - 12);
       }
     }
@@ -582,9 +643,9 @@ export class BrickBreakerEngine {
       ARENA_WIDTH - this.paddleWidth / 2 - 8,
     );
 
-    // Laser auto-fire when held or steady pulse when active
+    // Automatically fire dual lasers whenever Laser power-up is active
     if (this.laserCooldown > 0) this.laserCooldown -= dt;
-    if (this.phase === 'ACTIVE' && (this.timers.LASER ?? 0) > 0 && this.spaceHeld) {
+    if (this.phase === 'ACTIVE' && (this.timers.LASER ?? 0) > 0) {
       this.tryFireLaser();
     }
 
@@ -645,9 +706,11 @@ export class BrickBreakerEngine {
 
   private updateBalls(dt: number): void {
     const targetSpeed = this.getCurrentTargetSpeed();
+    const targetBallRadius = (this.timers.GIANT ?? 0) > 0 ? 14 : BALL_RADIUS;
 
     for (let i = this.balls.length - 1; i >= 0; i--) {
       const ball = this.balls[i];
+      ball.r += (targetBallRadius - ball.r) * Math.min(1, dt * 12);
       if (ball.stuck) {
         ball.x = this.paddleX + clamp(ball.stickOffset, -this.paddleWidth * 0.4, this.paddleWidth * 0.4);
         ball.y = PADDLE_Y - ball.r - 2;
@@ -752,6 +815,10 @@ export class BrickBreakerEngine {
 
         // Brick collisions
         const isFireball = (this.timers.FIRE ?? 0) > 0;
+        const isPierce = (this.timers.PIERCE ?? 0) > 0;
+        const isBomb = (this.timers.BOMB ?? 0) > 0;
+        const isGiant = (this.timers.GIANT ?? 0) > 0;
+        const passThrough = isFireball || isPierce;
         let collidedBrick: Brick | null = null;
         for (let bIdx = 0; bIdx < this.bricks.length; bIdx++) {
           const brick = this.bricks[bIdx];
@@ -761,7 +828,7 @@ export class BrickBreakerEngine {
           const dy = ball.y - closestY;
           if (dx * dx + dy * dy <= ball.r * ball.r) {
             collidedBrick = brick;
-            if (!isFireball || brick.kind === 'STEEL') {
+            if (!passThrough || brick.kind === 'STEEL') {
               const overlapLeft = ball.x + ball.r - brick.x;
               const overlapRight = brick.x + brick.w - (ball.x - ball.r);
               const overlapTop = ball.y + ball.r - brick.y;
@@ -781,7 +848,18 @@ export class BrickBreakerEngine {
         }
 
         if (collidedBrick) {
-          this.damageBrick(collidedBrick, isFireball ? 2 : 1, isFireball);
+          const hitCx = collidedBrick.x + collidedBrick.w / 2;
+          const hitCy = collidedBrick.y + collidedBrick.h / 2;
+          const wasDestructible = collidedBrick.kind !== 'STEEL';
+          const dmg = isFireball || isGiant || isPierce ? 2 : 1;
+          this.damageBrick(collidedBrick, dmg, passThrough, false);
+
+          if (wasDestructible && isBomb) {
+            this.triggerBombSplash(hitCx, hitCy, collidedBrick);
+          }
+          if (wasDestructible && isPierce) {
+            this.triggerLightningChain(hitCx, hitCy, collidedBrick);
+          }
         }
       }
 
@@ -816,7 +894,7 @@ export class BrickBreakerEngine {
     }
   }
 
-  private damageBrick(brick: Brick, amount: number, isFire: boolean): void {
+  private damageBrick(brick: Brick, amount: number, isFire: boolean, _fromAoE = false): void {
     const idx = this.bricks.indexOf(brick);
     if (idx === -1) return;
 
@@ -898,7 +976,91 @@ export class BrickBreakerEngine {
     });
 
     for (const victim of victims) {
-      this.damageBrick(victim, 3, true);
+      this.damageBrick(victim, 3, true, true);
+    }
+  }
+
+  private triggerBombSplash(cx: number, cy: number, sourceBrick: Brick): void {
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, 6);
+    this.spawnShockwave(cx, cy, '#FF5A36', 78);
+    this.spawnParticles(cx, cy, '#FF5A36', 10, 195);
+    this.spawnParticles(cx, cy, '#FFB703', 6, 150);
+
+    const blastRadiusX = sourceBrick.w * 1.25;
+    const blastRadiusY = sourceBrick.h * 1.6;
+    const victims = this.bricks.filter((b) => {
+      if (b === sourceBrick || b.kind === 'STEEL') return false;
+      const bx = b.x + b.w / 2;
+      const by = b.y + b.h / 2;
+      return Math.abs(bx - cx) <= blastRadiusX && Math.abs(by - cy) <= blastRadiusY;
+    });
+    for (const victim of victims) {
+      this.damageBrick(victim, 2, true, true);
+    }
+  }
+
+  private triggerLightningChain(cx: number, cy: number, sourceBrick: Brick): void {
+    const candidates = this.bricks
+      .filter((b) => b !== sourceBrick && b.kind !== 'STEEL')
+      .map((b) => {
+        const bx = b.x + b.w / 2;
+        const by = b.y + b.h / 2;
+        return { brick: b, bx, by, dist: Math.hypot(bx - cx, by - cy) };
+      })
+      .filter((entry) => entry.dist <= 185)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 2);
+
+    for (const entry of candidates) {
+      this.lightningArcs.push({
+        x1: cx,
+        y1: cy,
+        x2: entry.bx,
+        y2: entry.by,
+        life: 0.22,
+        maxLife: 0.22,
+      });
+      this.spawnParticles(entry.bx, entry.by, '#5BC0EB', 5, 140);
+      this.damageBrick(entry.brick, 1, false, true);
+    }
+  }
+
+  private triggerRowBlaster(): void {
+    const destructibles = this.bricks.filter((b) => b.kind !== 'STEEL');
+    if (destructibles.length === 0) return;
+
+    const rows = new Map<number, Brick[]>();
+    for (const b of destructibles) {
+      const key = Math.round(b.y / 24);
+      const bucket = rows.get(key) ?? [];
+      bucket.push(b);
+      rows.set(key, bucket);
+    }
+
+    let bestRow: Brick[] = [];
+    for (const list of rows.values()) {
+      if (list.length > bestRow.length) {
+        bestRow = list;
+      }
+    }
+    if (bestRow.length === 0) return;
+
+    const targetY = bestRow[0].y;
+    const targetH = bestRow[0].h;
+    this.rowBeams.push({
+      y: targetY - 4,
+      h: targetH + 8,
+      color: '#FF4D8D',
+      life: 0.38,
+      maxLife: 0.38,
+    });
+    arcadeAudio.playTntExplosion();
+    this.shakeMagnitude = 11;
+    this.hitPause = 0.03;
+    this.spawnFloatingText(ARENA_WIDTH / 2, targetY - 8, 'ROW BLAST!', '#FF4D8D', 1.3);
+
+    for (const victim of [...bestRow]) {
+      this.damageBrick(victim, 99, true, true);
     }
   }
 
@@ -943,10 +1105,21 @@ export class BrickBreakerEngine {
   private updatePowerUps(dt: number): void {
     const pLeft = this.paddleX - this.paddleWidth / 2 - 4;
     const pRight = this.paddleX + this.paddleWidth / 2 + 4;
+    const fallMult = (this.timers.FREEZE ?? 0) > 0 ? 0.62 : 1;
+    const magnetOn = (this.timers.MAGNET ?? 0) > 0;
 
     for (let i = this.powerUps.length - 1; i >= 0; i--) {
       const pu = this.powerUps[i];
-      pu.y += pu.vy * dt;
+      if (magnetOn && pu.y > 70) {
+        const dx = this.paddleX - pu.x;
+        const dy = PADDLE_Y - pu.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const pullSpeed = 380;
+        pu.x += (dx / dist) * pullSpeed * dt;
+        pu.y += Math.max(pu.vy * fallMult, (dy / dist) * pullSpeed) * dt;
+      } else {
+        pu.y += pu.vy * fallMult * dt;
+      }
       pu.pulse += dt * 7;
 
       if (
@@ -1014,9 +1187,16 @@ export class BrickBreakerEngine {
     } else if (type === 'COINS') {
       const bonus = Math.round(6 * GAME_MODES[this.mode].coinMultiplier);
       this.awardCoins(bonus);
+      arcadeAudio.playCoinDrop();
       for (let i = 0; i < 4; i++) {
         this.spawnCoin(this.paddleX + (i - 1.5) * 24, PADDLE_Y - 120, 1);
       }
+    } else if (type === 'NUKE') {
+      this.triggerRowBlaster();
+    } else if (type === 'MAGNET') {
+      this.spawnShockwave(this.paddleX, PADDLE_Y, '#FFB703', 110);
+    } else if (type === 'FREEZE') {
+      this.spawnShockwave(ARENA_WIDTH / 2, ARENA_HEIGHT * 0.4, '#7EE8FA', 220);
     }
     this.pushHud(true);
   }
@@ -1031,19 +1211,31 @@ export class BrickBreakerEngine {
   private updateCoins(dt: number): void {
     const pLeft = this.paddleX - this.paddleWidth / 2 - 8;
     const pRight = this.paddleX + this.paddleWidth / 2 + 8;
+    const fallMult = (this.timers.FREEZE ?? 0) > 0 ? 0.62 : 1;
+    const magnetOn = (this.timers.MAGNET ?? 0) > 0;
 
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const coin = this.coins[i];
-      // Gentle magnetic pull toward paddle when coin approaches player zone
       const dx = this.paddleX - coin.x;
       const dy = PADDLE_Y - coin.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 1 && dist < 145 && coin.y > ARENA_HEIGHT * 0.56) {
+
+      if (magnetOn && coin.y > 60 && dist > 1) {
+        const pull = 1200;
+        coin.vx += (dx / dist) * pull * dt;
+        coin.vy += (dy / dist) * pull * dt;
+        const speed = Math.hypot(coin.vx, coin.vy);
+        if (speed > 460) {
+          coin.vx = (coin.vx / speed) * 460;
+          coin.vy = (coin.vy / speed) * 460;
+        }
+      } else if (dist > 1 && dist < 145 && coin.y > ARENA_HEIGHT * 0.56) {
         const pull = (1 - dist / 145) * 420;
         coin.vx += (dx / dist) * pull * dt;
         coin.vy += (dy / dist) * pull * dt * 0.35;
       }
-      coin.y += coin.vy * dt;
+
+      coin.y += coin.vy * fallMult * dt;
       coin.x += coin.vx * dt;
       coin.spin += dt * 7;
 
@@ -1148,6 +1340,20 @@ export class BrickBreakerEngine {
         continue;
       }
       ft.y += ft.vy * dt;
+    }
+
+    for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
+      this.lightningArcs[i].life -= dt;
+      if (this.lightningArcs[i].life <= 0) {
+        this.lightningArcs.splice(i, 1);
+      }
+    }
+
+    for (let i = this.rowBeams.length - 1; i >= 0; i--) {
+      this.rowBeams[i].life -= dt;
+      if (this.rowBeams[i].life <= 0) {
+        this.rowBeams.splice(i, 1);
+      }
     }
   }
 
@@ -1326,9 +1532,54 @@ export class BrickBreakerEngine {
       ctx.fillRect(8, ARENA_HEIGHT - 13, ARENA_WIDTH - 16, 3);
     }
 
+    // Subtle frost border tint while Row Freeze is active
+    if ((this.timers.FREEZE ?? 0) > 0) {
+      const frostAlpha = 0.22 + 0.08 * Math.sin(this.elapsedTime * 5);
+      ctx.strokeStyle = `rgba(126, 232, 250, ${frostAlpha})`;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(10, 10, ARENA_WIDTH - 20, ARENA_HEIGHT - 20);
+    }
+
     // Bricks
     for (const brick of this.bricks) {
       this.drawBrick(ctx, brick);
+    }
+
+    // Horizontal Row Blaster beams
+    for (const beam of this.rowBeams) {
+      const alpha = Math.max(0, beam.life / beam.maxLife);
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.fillStyle = beam.color;
+      ctx.fillRect(8, beam.y, ARENA_WIDTH - 16, beam.h);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(8, beam.y + beam.h * 0.34, ARENA_WIDTH - 16, beam.h * 0.32);
+      ctx.globalAlpha = 1;
+    }
+
+    // Chain lightning arcs
+    for (const arc of this.lightningArcs) {
+      const alpha = Math.max(0, arc.life / arc.maxLife);
+      const segments = 5;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#5BC0EB';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(arc.x1, arc.y1);
+      for (let s = 1; s < segments; s++) {
+        const t = s / segments;
+        const jx = (Math.random() - 0.5) * 18;
+        const jy = (Math.random() - 0.5) * 18;
+        ctx.lineTo(arc.x1 + (arc.x2 - arc.x1) * t + jx, arc.y1 + (arc.y2 - arc.y1) * t + jy);
+      }
+      ctx.lineTo(arc.x2, arc.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Shockwaves
@@ -1577,6 +1828,18 @@ export class BrickBreakerEngine {
       ctx.fillRect(x + w - 12.5, y - 9, 3, 3);
     }
 
+    // Magnet field arc hovering above paddle
+    if ((this.timers.MAGNET ?? 0) > 0) {
+      const pulse = 0.45 + 0.35 * Math.sin(this.elapsedTime * 9);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 183, 3, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(this.paddleX, y + 2, w * 0.46, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Top specular line
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.fillRect(x + 1, y + 1, w - 2, 2);
@@ -1584,7 +1847,18 @@ export class BrickBreakerEngine {
 
   private drawBall(ctx: CanvasRenderingContext2D, ball: Ball): void {
     const isFire = (this.timers.FIRE ?? 0) > 0;
-    const trailColor = isFire ? '#F07C2E' : '#F5B731';
+    const isBomb = (this.timers.BOMB ?? 0) > 0;
+    const isPierce = (this.timers.PIERCE ?? 0) > 0;
+    const isGiant = (this.timers.GIANT ?? 0) > 0;
+    const trailColor = isFire
+      ? '#F07C2E'
+      : isBomb
+        ? '#FF5A36'
+        : isPierce
+          ? '#5BC0EB'
+          : isGiant
+            ? '#E8873E'
+            : '#F5B731';
 
     // Trail
     ball.trail.forEach((pt, idx) => {
@@ -1597,9 +1871,15 @@ export class BrickBreakerEngine {
     });
     ctx.globalAlpha = 1;
 
-    // Outer glow for fireball
-    if (isFire) {
-      ctx.fillStyle = 'rgba(240, 124, 46, 0.35)';
+    // Outer glow for powered balls
+    if (isFire || isBomb || isPierce || isGiant) {
+      ctx.fillStyle = isFire
+        ? 'rgba(240, 124, 46, 0.35)'
+        : isBomb
+          ? 'rgba(255, 90, 54, 0.35)'
+          : isPierce
+            ? 'rgba(91, 192, 235, 0.35)'
+            : 'rgba(232, 135, 62, 0.28)';
       ctx.beginPath();
       ctx.arc(ball.x, ball.y, ball.r + 5, 0, Math.PI * 2);
       ctx.fill();
@@ -1618,6 +1898,18 @@ export class BrickBreakerEngine {
       grad.addColorStop(0, '#FFF6C9');
       grad.addColorStop(0.55, '#F5B731');
       grad.addColorStop(1, '#E04F45');
+    } else if (isBomb) {
+      grad.addColorStop(0, '#FFE8A3');
+      grad.addColorStop(0.5, '#FF5A36');
+      grad.addColorStop(1, '#611308');
+    } else if (isPierce) {
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.55, '#7EE8FA');
+      grad.addColorStop(1, '#0F6B94');
+    } else if (isGiant) {
+      grad.addColorStop(0, '#FFF0D6');
+      grad.addColorStop(0.6, '#E8873E');
+      grad.addColorStop(1, '#6B330C');
     } else {
       grad.addColorStop(0, '#FFFFFF');
       grad.addColorStop(0.6, '#E4E9F2');
@@ -1643,6 +1935,12 @@ export class BrickBreakerEngine {
       CATCH: 'HOLD',
       SHIELD: 'SHLD',
       COINS: 'COIN',
+      MAGNET: 'MAG',
+      BOMB: 'BOMB',
+      GIANT: 'BIG',
+      PIERCE: 'ZAP',
+      FREEZE: 'ICE',
+      NUKE: 'NOVA',
     };
 
     // Soft outer halo so players spot drops instantly
