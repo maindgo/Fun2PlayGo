@@ -63,6 +63,8 @@ export type InstallDetectionSource =
   | 'display-mode-standalone'
   | 'navigator-standalone'
   | 'android-app-referrer'
+  | 'native-wrapper'
+  | 'android-webview'
   | 'get-installed-related-apps'
   | null;
 
@@ -83,9 +85,24 @@ interface NavigatorWithInstallApi extends Navigator {
   getInstalledRelatedApps?: () => Promise<RelatedApp[]>;
 }
 
+interface WindowWithNativeWrappers extends Window {
+  Capacitor?: { isNativePlatform?: () => boolean };
+  cordova?: unknown;
+}
+
+function isAndroidAppWebView(userAgent: string): boolean {
+  const isAndroid = /android/i.test(userAgent);
+  const isWebView = /;\s*wv\)/i.test(userAgent);
+  const isSocialInAppBrowser =
+    /fban|fbav|instagram|whatsapp|tiktok|twitter|snapchat|line\/|telegram|linkedinapp/i.test(
+      userAgent,
+    );
+  return isAndroid && isWebView && !isSocialInAppBrowser;
+}
+
 /**
- * Detects whether the Fun2PlayGo app is installed using ONLY reliable,
- * browser-supported signals. Never assumes installation from download clicks.
+ * Detects whether the Fun2PlayGo app is installed/running inside an app shell
+ * using reliable browser and WebView signals. Never assumes installation from download clicks.
  */
 export async function detectInstalledApp(): Promise<InstallDetectionResult> {
   if (typeof window === 'undefined') {
@@ -117,7 +134,26 @@ export async function detectInstalledApp(): Promise<InstallDetectionResult> {
     // Ignore referrer read errors
   }
 
-  // 4. Chromium Related Apps API (returns entries only when verified by Digital Asset Links)
+  // 4. Native hybrid wrapper (Capacitor / Cordova APK)
+  const win = window as WindowWithNativeWrappers;
+  try {
+    if (win.Capacitor?.isNativePlatform?.() === true || typeof win.cordova !== 'undefined') {
+      return { installed: true, source: 'native-wrapper' };
+    }
+  } catch {
+    // Ignore wrapper inspection errors
+  }
+
+  // 5. Android APK WebView (excludes regular mobile browsers and social in-app browsers)
+  try {
+    if (isAndroidAppWebView(nav.userAgent || '')) {
+      return { installed: true, source: 'android-webview' };
+    }
+  } catch {
+    // Ignore userAgent read errors
+  }
+
+  // 6. Chromium Related Apps API (returns entries only when verified by Digital Asset Links)
   try {
     if (typeof nav.getInstalledRelatedApps === 'function') {
       const apps = await nav.getInstalledRelatedApps();
