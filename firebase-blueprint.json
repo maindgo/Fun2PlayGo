@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Remote configuration controls for Fun2PlayGo gameplay availability, maintenance mode, and global notices.",
+      "type": "object",
+      "properties": {
+        "gameEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "globalAnnouncement": { "type": "string", "maxLength": 500 },
+        "upcomingUpdateMessage": { "type": "string", "maxLength": 500 },
+        "showBannerNotification": { "type": "boolean" },
+        "showPopupNotification": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": [
+        "gameEnabled",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "globalAnnouncement",
+        "upcomingUpdateMessage",
+        "showBannerNotification",
+        "showPopupNotification",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "ApkConfig": {
+      "title": "ApkConfig",
+      "description": "Active Android APK release configuration and update notice controls.",
+      "type": "object",
+      "properties": {
+        "apkUrl": { "type": "string", "maxLength": 500, "pattern": "^https://.*\\.apk$" },
+        "latestVersion": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "minSupportedVersion": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "updateMessage": { "type": "string", "maxLength": 500 },
+        "updateNotificationEnabled": { "type": "boolean" },
+        "mandatoryUpdateNotice": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": [
+        "apkUrl",
+        "latestVersion",
+        "minSupportedVersion",
+        "updateMessage",
+        "updateNotificationEnabled",
+        "mandatoryUpdateNotice",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "ApkVersion": {
+      "title": "ApkVersion",
+      "description": "Historical record of published Fun2PlayGo Android APK versions.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "apkUrl": { "type": "string", "maxLength": 500, "pattern": "^https://.*\\.apk$" },
+        "minSupportedVersion": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "releaseNotes": { "type": "string", "maxLength": 1000 },
+        "isCurrent": { "type": "boolean" },
+        "mandatoryNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": [
+        "version",
+        "apkUrl",
+        "minSupportedVersion",
+        "releaseNotes",
+        "isCurrent",
+        "mandatoryNotice",
+        "createdAt",
+        "createdBy"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Scheduled or live announcement shown to players.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["info", "update", "event", "warning"] },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published"] },
+        "showPopup": { "type": "boolean" },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": [
+        "title",
+        "message",
+        "type",
+        "status",
+        "showPopup",
+        "createdAt",
+        "updatedAt",
+        "createdBy"
+      ]
+    },
+    "AnonymousPlayer": {
+      "title": "AnonymousPlayer",
+      "description": "Privacy-conscious anonymous player aggregate record with no personal identifiers.",
+      "type": "object",
+      "properties": {
+        "anonId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstSeenAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "firstDateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "lastDateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "sessionCount": { "type": "integer" },
+        "gameStarts": { "type": "integer" },
+        "gameCompletions": { "type": "integer" },
+        "totalDurationSec": { "type": "integer" },
+        "apkClicks": { "type": "integer" },
+        "lastLevelReached": { "type": "integer" },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet", "unknown"] },
+        "browser": { "type": "string", "maxLength": 40 },
+        "os": { "type": "string", "maxLength": 40 },
+        "isOnline": { "type": "boolean" }
+      },
+      "required": [
+        "anonId",
+        "firstSeenAt",
+        "lastSeenAt",
+        "firstDateKey",
+        "lastDateKey",
+        "sessionCount",
+        "gameStarts",
+        "gameCompletions",
+        "totalDurationSec",
+        "apkClicks",
+        "lastLevelReached",
+        "deviceType",
+        "browser",
+        "os",
+        "isOnline"
+      ]
+    },
+    "GameSession": {
+      "title": "GameSession",
+      "description": "Anonymous gameplay session with timestamps and heartbeat for live player estimation.",
+      "type": "object",
+      "properties": {
+        "anonId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "durationSec": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "completed", "expired"] },
+        "gameStarts": { "type": "integer" },
+        "gameCompletions": { "type": "integer" },
+        "levelReached": { "type": "integer" },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet", "unknown"] },
+        "browser": { "type": "string", "maxLength": 40 },
+        "os": { "type": "string", "maxLength": 40 },
+        "dateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+      },
+      "required": [
+        "anonId",
+        "startedAt",
+        "lastHeartbeatAt",
+        "durationSec",
+        "status",
+        "gameStarts",
+        "gameCompletions",
+        "levelReached",
+        "deviceType",
+        "browser",
+        "os",
+        "dateKey"
+      ]
+    },
+    "ApkClick": {
+      "title": "ApkClick",
+      "description": "Append-only record of APK Download button click events (not completed downloads or installs).",
+      "type": "object",
+      "properties": {
+        "anonId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "apkVersion": { "type": "string", "maxLength": 40 },
+        "apkUrl": { "type": "string", "maxLength": 500 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet", "unknown"] },
+        "browser": { "type": "string", "maxLength": 40 },
+        "dateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "clickedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "anonId",
+        "apkVersion",
+        "apkUrl",
+        "deviceType",
+        "browser",
+        "dateKey",
+        "clickedAt"
+      ]
+    },
+    "PlayerRestriction": {
+      "title": "PlayerRestriction",
+      "description": "Admin-managed restriction status for an anonymous player ID with reason and audit timestamps.",
+      "type": "object",
+      "properties": {
+        "anonId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 200 },
+        "removedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "anonId",
+        "active",
+        "reason",
+        "createdAt",
+        "updatedAt",
+        "createdBy"
+      ]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable audit log entry for every privileged admin action.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["auth", "game", "apk", "announcement", "restriction", "export"] },
+        "summary": { "type": "string", "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "action",
+        "category",
+        "summary",
+        "details",
+        "targetId",
+        "actorEmail",
+        "actorUid",
+        "timestamp"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Additional authorized administrator UID document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "addedAt": { "type": "string", "format": "date-time" },
+        "addedBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["email", "addedAt", "addedBy"]
+    }
+  },
+  "firestore": {
+    "/config/game": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Singleton remote configuration controlling game availability and maintenance notices."
+    },
+    "/config/apk": {
+      "schema": { "$ref": "#/entities/ApkConfig" },
+      "description": "Singleton active APK version and download URL settings."
+    },
+    "/apkVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/ApkVersion" },
+      "description": "Admin-managed APK release history."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Global announcements and scheduled notifications."
+    },
+    "/players/{anonId}": {
+      "schema": { "$ref": "#/entities/AnonymousPlayer" },
+      "description": "Anonymous player profiles without personal identifiable data."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GameSession" },
+      "description": "Anonymous game session records for live player counts and reports."
+    },
+    "/apkClicks/{clickId}": {
+      "schema": { "$ref": "#/entities/ApkClick" },
+      "description": "Append-only APK download button click events."
+    },
+    "/restrictions/{anonId}": {
+      "schema": { "$ref": "#/entities/PlayerRestriction" },
+      "description": "Admin-controlled anonymous session restrictions."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Immutable admin audit trail."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized administrator registry."
+    }
+  }
+}

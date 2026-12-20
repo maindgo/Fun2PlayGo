@@ -1,14 +1,23 @@
 import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CoinClaimData, CoinClaimPopup } from './components/CoinClaimPopup';
+import { DownloadAppModal } from './components/DownloadAppModal';
 import { GameView } from './components/GameView';
 import { LevelsModal } from './components/LevelsModal';
 import { MainMenu } from './components/MainMenu';
 import { ModesModal } from './components/ModesModal';
 import { PurchaseSuccessPopup, PurchaseUnlockData } from './components/PurchaseSuccessPopup';
+import { PlayerRemoteOverlay } from './components/PlayerRemoteOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashSequence } from './components/SplashSequence';
 import { StoreModal } from './components/StoreModal';
+import { playerTelemetry } from './firebase/playerTelemetry';
+import {
+  detectInstalledApp,
+  getConfiguredApkUrl,
+  isValidApkDownloadUrl,
+  supportsInlineProgress,
+} from './game/appDownload';
 import { arcadeAudio } from './game/audio';
 import { PADDLE_SKINS } from './game/constants';
 import { crazyGames } from './game/crazygames';
@@ -32,6 +41,7 @@ export default function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
   const [platformMuted, setPlatformMuted] = useState<boolean>(() => crazyGames.isPlatformMuted());
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(false);
   const [unlimitedCoins, setUnlimitedCoins] = useState<boolean>(() => isDeviceUnlimitedCoins());
   const [deviceBalance, setDeviceBalance] = useState<number>(() =>
     getDeviceUnlimitedBalance(progress.coins),
@@ -40,6 +50,7 @@ export default function App() {
   const [purchaseUnlock, setPurchaseUnlock] = useState<PurchaseUnlockData | null>(null);
   const claimIdRef = useRef(1);
   const unlockIdRef = useRef(1);
+  const downloadTriggeredRef = useRef(false);
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const unlimitedRef = useRef(unlimitedCoins);
@@ -48,10 +59,51 @@ export default function App() {
   deviceBalanceRef.current = deviceBalance;
 
   useEffect(() => {
+    let active = true;
+    const checkInstalled = async () => {
+      const result = await detectInstalledApp();
+      if (active) {
+        setIsAppInstalled(result.installed);
+      }
+    };
+    void checkInstalled();
+
+    const mq = window.matchMedia?.('(display-mode: standalone)');
+    const onChange = () => {
+      void checkInstalled();
+    };
+    mq?.addEventListener?.('change', onChange);
+    return () => {
+      active = false;
+      mq?.removeEventListener?.('change', onChange);
+    };
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = crazyGames.subscribePlatformMute((muted) => {
       setPlatformMuted(muted);
     });
     return unsubscribe;
+  }, []);
+
+  // Anonymous player session analytics (no PII, no login required)
+  useEffect(() => {
+    void playerTelemetry.initSession();
+    const handleHide = () => {
+      void playerTelemetry.flushSession('completed');
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void playerTelemetry.flushSession('active');
+      }
+    };
+    window.addEventListener('pagehide', handleHide);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', handleHide);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      playerTelemetry.destroy();
+    };
   }, []);
 
   // Prevent arrow keys & spacebar from scrolling the host CrazyGames iframe page
@@ -103,11 +155,18 @@ export default function App() {
     arcadeAudio.playStart();
     setModal('NONE');
     setProgress((prev) => ({ ...prev, totalRuns: prev.totalRuns + 1 }));
+    void playerTelemetry.recordGameStart(progressRef.current.selectedLevel);
     setScreen('PLAYING');
   }, []);
 
   const handleOpenModal = useCallback((nextModal: MenuModal) => {
     arcadeAudio.playClick();
+    if (nextModal === 'DOWNLOAD') {
+      const apkUrl = getConfiguredApkUrl();
+      downloadTriggeredRef.current =
+        isValidApkDownloadUrl(apkUrl) && !supportsInlineProgress(apkUrl);
+      void playerTelemetry.recordApkClick('1.0.0', apkUrl);
+    }
     setModal(nextModal);
   }, []);
 
@@ -123,6 +182,7 @@ export default function App() {
       selectedLevel: lvl,
       totalRuns: prev.totalRuns + 1,
     }));
+    void playerTelemetry.recordGameStart(lvl);
     setModal('NONE');
     setScreen('PLAYING');
   }, []);
@@ -298,6 +358,7 @@ export default function App() {
           },
         };
       });
+      void playerTelemetry.recordGameComplete(data.level);
     },
     [],
   );
@@ -344,6 +405,7 @@ export default function App() {
             displayCoins={displayedCoins}
             canClaimDaily={canClaimDaily}
             unlimitedCoins={unlimitedCoins}
+            isAppInstalled={isAppInstalled}
             onToggleDeviceUnlimited={handleToggleDeviceUnlimited}
             onClaimDaily={handleClaimDaily}
             onStartGame={handleStartGame}
@@ -384,6 +446,12 @@ export default function App() {
                 onBuySkin={handleBuySkin}
                 onEquipSkin={handleEquipSkin}
                 onRewardCoins={handleRewardCoinsClaimed}
+                onClose={handleCloseModal}
+              />
+            )}
+            {modal === 'DOWNLOAD' && (
+              <DownloadAppModal
+                alreadyTriggered={downloadTriggeredRef.current}
                 onClose={handleCloseModal}
               />
             )}
@@ -434,6 +502,7 @@ export default function App() {
           />
         )}
       </AnimatePresence>
+      <PlayerRemoteOverlay />
     </div>
   );
 }

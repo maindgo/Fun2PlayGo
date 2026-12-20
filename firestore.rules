@@ -1,0 +1,490 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'milanacharya9999224925@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'milanacharya9999224925@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidShortString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDeviceType(val) {
+      return val in ['desktop', 'mobile', 'tablet', 'unknown'];
+    }
+
+    function isValidHttpsApkUrl(val) {
+      return val is string
+        && val.size() >= 12
+        && val.size() <= 500
+        && val.matches('^https://.*\\.apk$');
+    }
+
+    function isValidVersionString(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 40
+        && val.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    // Entity validation blueprints
+    function isValidGameConfig(data) {
+      return data.keys().hasAll([
+          'gameEnabled', 'maintenanceMode', 'maintenanceMessage',
+          'globalAnnouncement', 'upcomingUpdateMessage',
+          'showBannerNotification', 'showPopupNotification',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'gameEnabled', 'maintenanceMode', 'maintenanceMessage',
+          'globalAnnouncement', 'upcomingUpdateMessage',
+          'showBannerNotification', 'showPopupNotification',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.gameEnabled is bool
+        && data.maintenanceMode is bool
+        && isValidShortString(data.maintenanceMessage, 500)
+        && isValidShortString(data.globalAnnouncement, 500)
+        && isValidShortString(data.upcomingUpdateMessage, 500)
+        && data.showBannerNotification is bool
+        && data.showPopupNotification is bool
+        && data.updatedAt is timestamp
+        && isValidNonEmptyString(data.updatedBy, 200);
+    }
+
+    function isValidApkConfig(data) {
+      return data.keys().hasAll([
+          'apkUrl', 'latestVersion', 'minSupportedVersion',
+          'updateMessage', 'updateNotificationEnabled',
+          'mandatoryUpdateNotice', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'apkUrl', 'latestVersion', 'minSupportedVersion',
+          'updateMessage', 'updateNotificationEnabled',
+          'mandatoryUpdateNotice', 'updatedAt', 'updatedBy'
+        ])
+        && isValidHttpsApkUrl(data.apkUrl)
+        && isValidVersionString(data.latestVersion)
+        && isValidVersionString(data.minSupportedVersion)
+        && isValidShortString(data.updateMessage, 500)
+        && data.updateNotificationEnabled is bool
+        && data.mandatoryUpdateNotice is bool
+        && data.updatedAt is timestamp
+        && isValidNonEmptyString(data.updatedBy, 200);
+    }
+
+    function isValidApkVersion(data) {
+      return data.keys().hasAll([
+          'version', 'apkUrl', 'minSupportedVersion',
+          'releaseNotes', 'isCurrent', 'mandatoryNotice',
+          'createdAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'version', 'apkUrl', 'minSupportedVersion',
+          'releaseNotes', 'isCurrent', 'mandatoryNotice',
+          'createdAt', 'createdBy'
+        ])
+        && isValidVersionString(data.version)
+        && isValidHttpsApkUrl(data.apkUrl)
+        && isValidVersionString(data.minSupportedVersion)
+        && isValidShortString(data.releaseNotes, 1000)
+        && data.isCurrent is bool
+        && data.mandatoryNotice is bool
+        && data.createdAt is timestamp
+        && isValidNonEmptyString(data.createdBy, 200);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'title', 'message', 'type', 'status',
+          'showPopup', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'title', 'message', 'type', 'status',
+          'showPopup', 'scheduledAt', 'expiresAt',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidNonEmptyString(data.title, 120)
+        && isValidNonEmptyString(data.message, 1000)
+        && data.type in ['info', 'update', 'event', 'warning']
+        && data.status in ['draft', 'scheduled', 'published']
+        && data.showPopup is bool
+        && (!('scheduledAt' in data) || data.scheduledAt == null || data.scheduledAt is timestamp)
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidNonEmptyString(data.createdBy, 200);
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'anonId', 'firstSeenAt', 'lastSeenAt', 'firstDateKey', 'lastDateKey',
+          'sessionCount', 'gameStarts', 'gameCompletions', 'totalDurationSec',
+          'apkClicks', 'lastLevelReached', 'deviceType', 'browser', 'os', 'isOnline'
+        ])
+        && data.keys().hasOnly([
+          'anonId', 'firstSeenAt', 'lastSeenAt', 'firstDateKey', 'lastDateKey',
+          'sessionCount', 'gameStarts', 'gameCompletions', 'totalDurationSec',
+          'apkClicks', 'lastLevelReached', 'deviceType', 'browser', 'os', 'isOnline'
+        ])
+        && isValidId(data.anonId)
+        && data.firstSeenAt is timestamp
+        && data.lastSeenAt is timestamp
+        && isValidDateKey(data.firstDateKey)
+        && isValidDateKey(data.lastDateKey)
+        && data.sessionCount is int && data.sessionCount >= 0 && data.sessionCount <= 1000000
+        && data.gameStarts is int && data.gameStarts >= 0 && data.gameStarts <= 1000000
+        && data.gameCompletions is int && data.gameCompletions >= 0 && data.gameCompletions <= 1000000
+        && data.totalDurationSec is int && data.totalDurationSec >= 0 && data.totalDurationSec <= 100000000
+        && data.apkClicks is int && data.apkClicks >= 0 && data.apkClicks <= 100000
+        && data.lastLevelReached is int && data.lastLevelReached >= 1 && data.lastLevelReached <= 10000
+        && isValidDeviceType(data.deviceType)
+        && isValidShortString(data.browser, 40)
+        && isValidShortString(data.os, 40)
+        && data.isOnline is bool;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll([
+          'anonId', 'startedAt', 'lastHeartbeatAt', 'durationSec', 'status',
+          'gameStarts', 'gameCompletions', 'levelReached', 'deviceType',
+          'browser', 'os', 'dateKey'
+        ])
+        && data.keys().hasOnly([
+          'anonId', 'startedAt', 'lastHeartbeatAt', 'endedAt', 'durationSec', 'status',
+          'gameStarts', 'gameCompletions', 'levelReached', 'deviceType',
+          'browser', 'os', 'dateKey'
+        ])
+        && isValidId(data.anonId)
+        && data.startedAt is timestamp
+        && data.lastHeartbeatAt is timestamp
+        && (!('endedAt' in data) || data.endedAt == null || data.endedAt is timestamp)
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.status in ['active', 'completed', 'expired']
+        && data.gameStarts is int && data.gameStarts >= 0 && data.gameStarts <= 5000
+        && data.gameCompletions is int && data.gameCompletions >= 0 && data.gameCompletions <= 5000
+        && data.levelReached is int && data.levelReached >= 1 && data.levelReached <= 10000
+        && isValidDeviceType(data.deviceType)
+        && isValidShortString(data.browser, 40)
+        && isValidShortString(data.os, 40)
+        && isValidDateKey(data.dateKey);
+    }
+
+    function isValidApkClick(data) {
+      return data.keys().hasAll([
+          'anonId', 'apkVersion', 'apkUrl', 'deviceType', 'browser', 'dateKey', 'clickedAt'
+        ])
+        && data.keys().hasOnly([
+          'anonId', 'apkVersion', 'apkUrl', 'deviceType', 'browser', 'dateKey', 'clickedAt'
+        ])
+        && isValidId(data.anonId)
+        && isValidShortString(data.apkVersion, 40)
+        && isValidShortString(data.apkUrl, 500)
+        && isValidDeviceType(data.deviceType)
+        && isValidShortString(data.browser, 40)
+        && isValidDateKey(data.dateKey)
+        && data.clickedAt is timestamp;
+    }
+
+    function isValidRestriction(data) {
+      return data.keys().hasAll([
+          'anonId', 'active', 'reason', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'anonId', 'active', 'reason', 'createdAt', 'updatedAt', 'createdBy', 'removedAt'
+        ])
+        && isValidId(data.anonId)
+        && data.active is bool
+        && isValidShortString(data.reason, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidNonEmptyString(data.createdBy, 200)
+        && (!('removedAt' in data) || data.removedAt == null || data.removedAt is timestamp);
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll([
+          'action', 'category', 'summary', 'details',
+          'targetId', 'actorEmail', 'actorUid', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'action', 'category', 'summary', 'details',
+          'targetId', 'actorEmail', 'actorUid', 'timestamp'
+        ])
+        && isValidNonEmptyString(data.action, 80)
+        && data.category in ['auth', 'game', 'apk', 'announcement', 'restriction', 'export']
+        && isValidNonEmptyString(data.summary, 500)
+        && isValidShortString(data.details, 1000)
+        && isValidShortString(data.targetId, 128)
+        && isValidNonEmptyString(data.actorEmail, 200)
+        && isValidId(data.actorUid)
+        && data.timestamp is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'addedAt', 'addedBy'])
+        && data.keys().hasOnly(['email', 'addedAt', 'addedBy'])
+        && isValidNonEmptyString(data.email, 200)
+        && data.addedAt is timestamp
+        && isValidNonEmptyString(data.addedBy, 200);
+    }
+
+    // /config/{docId} — game & apk singletons
+    match /config/game {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidGameConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidGameConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameEnabled', 'maintenanceMode', 'maintenanceMessage',
+          'globalAnnouncement', 'upcomingUpdateMessage',
+          'showBannerNotification', 'showPopupNotification',
+          'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /config/apk {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidApkConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidApkConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'apkUrl', 'latestVersion', 'minSupportedVersion',
+          'updateMessage', 'updateNotificationEnabled',
+          'mandatoryUpdateNotice', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // /apkVersions/{versionId} — Admin only
+    match /apkVersions/{versionId} {
+      allow get: if isAdmin() && isValidId(versionId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(versionId)
+        && isValidApkVersion(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(versionId)
+        && isValidApkVersion(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'apkUrl', 'minSupportedVersion', 'releaseNotes',
+          'isCurrent', 'mandatoryNotice'
+        ]);
+      allow delete: if isAdmin() && isValidId(versionId);
+    }
+
+    // /announcements/{announcementId} — Published readable by players; full CRUD admin only
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'message', 'type', 'status', 'showPopup',
+          'scheduledAt', 'expiresAt', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // /players/{anonId} — Anonymous players can upsert their own random ID; no listing or scraping
+    match /players/{anonId} {
+      allow get: if isValidId(anonId);
+      allow list: if isAdmin();
+      allow create: if isValidId(anonId)
+        && isValidPlayer(incoming())
+        && incoming().anonId == anonId
+        && incoming().firstSeenAt == request.time
+        && incoming().lastSeenAt == request.time
+        && incoming().sessionCount <= 1
+        && incoming().gameStarts <= 1
+        && incoming().gameCompletions == 0
+        && incoming().apkClicks <= 1;
+      allow update: if isValidId(anonId) && isValidPlayer(incoming()) && (
+        isAdmin()
+        || (
+          incoming().anonId == existing().anonId
+          && incoming().firstSeenAt == existing().firstSeenAt
+          && incoming().firstDateKey == existing().firstDateKey
+          && incoming().lastSeenAt == request.time
+          && incoming().sessionCount >= existing().sessionCount
+          && incoming().sessionCount <= existing().sessionCount + 1
+          && incoming().gameStarts >= existing().gameStarts
+          && incoming().gameStarts <= existing().gameStarts + 5
+          && incoming().gameCompletions >= existing().gameCompletions
+          && incoming().gameCompletions <= existing().gameCompletions + 5
+          && incoming().apkClicks >= existing().apkClicks
+          && incoming().apkClicks <= existing().apkClicks + 2
+          && incoming().totalDurationSec >= existing().totalDurationSec
+          && incoming().totalDurationSec <= existing().totalDurationSec + 7200
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastSeenAt', 'lastDateKey', 'sessionCount', 'gameStarts',
+            'gameCompletions', 'totalDurationSec', 'apkClicks',
+            'lastLevelReached', 'deviceType', 'browser', 'os', 'isOnline'
+          ])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(anonId);
+    }
+
+    // /sessions/{sessionId} — Anonymous session create/heartbeat; admin read/list/delete
+    match /sessions/{sessionId} {
+      allow get: if isAdmin() && isValidId(sessionId);
+      allow list: if isAdmin();
+      allow create: if isValidId(sessionId)
+        && isValidSession(incoming())
+        && incoming().startedAt == request.time
+        && incoming().lastHeartbeatAt == request.time
+        && incoming().durationSec <= 60
+        && incoming().gameStarts <= 1
+        && incoming().gameCompletions == 0;
+      allow update: if isValidId(sessionId) && isValidSession(incoming()) && (
+        isAdmin()
+        || (
+          incoming().anonId == existing().anonId
+          && incoming().startedAt == existing().startedAt
+          && incoming().dateKey == existing().dateKey
+          && incoming().lastHeartbeatAt == request.time
+          && incoming().gameStarts >= existing().gameStarts
+          && incoming().gameStarts <= existing().gameStarts + 5
+          && incoming().gameCompletions >= existing().gameCompletions
+          && incoming().gameCompletions <= existing().gameCompletions + 5
+          && incoming().durationSec >= existing().durationSec
+          && incoming().durationSec <= existing().durationSec + 7200
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastHeartbeatAt', 'endedAt', 'durationSec', 'status',
+            'gameStarts', 'gameCompletions', 'levelReached'
+          ])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // /apkClicks/{clickId} — Append-only button click log
+    match /apkClicks/{clickId} {
+      allow get: if isAdmin() && isValidId(clickId);
+      allow list: if isAdmin();
+      allow create: if isValidId(clickId)
+        && isValidApkClick(incoming())
+        && incoming().clickedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(clickId);
+    }
+
+    // /restrictions/{anonId} — Separate from player doc so players can never unban themselves
+    match /restrictions/{anonId} {
+      allow get: if isValidId(anonId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(anonId)
+        && isValidRestriction(incoming())
+        && incoming().anonId == anonId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(anonId)
+        && isValidRestriction(incoming())
+        && incoming().anonId == existing().anonId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'active', 'reason', 'updatedAt', 'removedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(anonId);
+    }
+
+    // /adminLogs/{logId} — Immutable audit log (admin read/create only)
+    match /adminLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorEmail == request.auth.token.email
+        && incoming().timestamp == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // /admins/{uid} — Only verified admins can manage additional admin UIDs
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isVerifiedAdminEmail());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminRecord(incoming())
+        && incoming().addedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminRecord(incoming())
+        && incoming().addedAt == existing().addedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'addedBy']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

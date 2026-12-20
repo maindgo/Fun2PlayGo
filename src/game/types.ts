@@ -1,6 +1,6 @@
 export type AppScreen = 'SPLASH' | 'MENU' | 'PLAYING';
 
-export type MenuModal = 'NONE' | 'LEVELS' | 'MODES' | 'SETTINGS' | 'STORE';
+export type MenuModal = 'NONE' | 'LEVELS' | 'MODES' | 'SETTINGS' | 'STORE' | 'DOWNLOAD';
 
 export type PlayPhase = 'READY' | 'ACTIVE' | 'PAUSED' | 'LEVEL_CLEAR' | 'GAME_OVER';
 

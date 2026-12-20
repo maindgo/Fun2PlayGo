@@ -130,8 +130,79 @@ input[type="range"].arcade-slider::-moz-range-thumb {
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
 }
 
+/* Electric animated neon outline for the Download Now button */
+@keyframes f2pg-neon-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes f2pg-neon-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 10px rgba(0, 240, 255, 0.35),
+      0 0 22px rgba(91, 192, 235, 0.22),
+      0 4px 0 rgba(0, 0, 0, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 16px rgba(0, 240, 255, 0.65),
+      0 0 34px rgba(245, 183, 49, 0.38),
+      0 4px 0 rgba(0, 0, 0, 0.5);
+  }
+}
+
+.neon-download-wrap {
+  position: relative;
+  border-radius: 6px;
+  padding: 2px;
+  overflow: hidden;
+  background: rgba(14, 24, 38, 0.9);
+  animation: f2pg-neon-pulse 2.4s ease-in-out infinite;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.neon-download-wrap::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 165%;
+  aspect-ratio: 1 / 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    #00f0ff 42deg,
+    #7ee8fa 72deg,
+    #f5b731 112deg,
+    transparent 155deg,
+    transparent 180deg,
+    #00f0ff 222deg,
+    #e04f45 268deg,
+    #f5b731 298deg,
+    transparent 340deg
+  );
+  animation: f2pg-neon-spin 2.8s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.neon-download-wrap:hover {
+  transform: translateY(-1px) scale(1.015);
+}
+
+.neon-download-wrap:active {
+  transform: translateY(1px) scale(0.985);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .f2pg-marquee-track {
+  .f2pg-marquee-track,
+  .neon-download-wrap,
+  .neon-download-wrap::before {
     animation: none;
   }
 }
